@@ -214,3 +214,8 @@ local_config.yaml
 # Test outputs
 test_output/
 test_results/
+dist/out/
+dist/apt/public/
+*.deb
+*.private
+gpg-private*

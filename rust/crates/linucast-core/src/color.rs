@@ -103,8 +103,16 @@ impl RgbImage {
     }
 
     pub fn from_rgb(width: u32, height: u32, data: Vec<u8>) -> Self {
-        assert_eq!(data.len(), (width as usize) * (height as usize) * 3, "rgb buffer size");
-        Self { width, height, data }
+        assert_eq!(
+            data.len(),
+            (width as usize) * (height as usize) * 3,
+            "rgb buffer size"
+        );
+        Self {
+            width,
+            height,
+            data,
+        }
     }
 
     pub fn stride(&self) -> usize {
@@ -159,7 +167,12 @@ pub fn yuyv_to_rgb(src: &[u8], stride: usize, width: u32, height: u32) -> RgbIma
     let w = width as usize;
     let h = height as usize;
     assert!(stride >= w * 2, "yuyv stride too small");
-    assert!(src.len() >= stride * h, "yuyv buffer too small: {} < {}", src.len(), stride * h);
+    assert!(
+        src.len() >= stride * h,
+        "yuyv buffer too small: {} < {}",
+        src.len(),
+        stride * h
+    );
     let mut out = RgbImage::new(width, height);
     for y in 0..h {
         let row = &src[y * stride..y * stride + w * 2];

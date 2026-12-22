@@ -295,7 +295,10 @@ mod tests {
             k.update(z);
         }
         let v = k.velocity();
-        assert!((v - 300.0).abs() < 60.0, "velocity {v} should be near 300 px/s");
+        assert!(
+            (v - 300.0).abs() < 60.0,
+            "velocity {v} should be near 300 px/s"
+        );
     }
 
     #[test]
@@ -324,7 +327,10 @@ mod tests {
         k.update(f32::NAN);
         assert!(k.position().is_finite(), "position went non-finite");
         k.predict(f32::INFINITY);
-        assert!(k.position().is_finite(), "position went non-finite after inf dt");
+        assert!(
+            k.position().is_finite(),
+            "position went non-finite after inf dt"
+        );
     }
 
     #[test]

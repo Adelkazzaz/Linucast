@@ -1,0 +1,103 @@
+name: release
+
+# Builds the .deb, attaches it to the GitHub Release for the tag, and republishes
+# the signed APT repository on the gh-pages branch under /apt.
+#
+# One-time setup before the first run:
+#   1. gpg --quick-generate-key "Linucast Archive <contact.kazzaz@gmail.com>" rsa3072 sign 2y
+#   2. export the private key and store it as the repository secret APT_GPG_PRIVATE_KEY
+#   3. put the key id in the repository variable APT_GPG_KEY_ID
+#   4. enable GitHub Pages on the gh-pages branch, root of the site
+# The private key never goes in the repository; only the public key is published.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: build engine
+        working-directory: rust
+        run: cargo build --release -p linucast-engine
+
+      - name: unit tests must pass before anything is published
+        working-directory: rust
+        run: cargo test --workspace
+
+      - name: version
+        id: v
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=0.0.0-dev.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: build .deb
+        run: |
+          ./dist/debian/build-deb.sh \
+            --engine rust/target/release/linucast-engine \
+            --version "${{ steps.v.outputs.version }}" \
+            --arch amd64 --out dist/out
+          cd dist/out && sha256sum ./*.deb > SHA256SUMS && cat SHA256SUMS
+
+      - name: seed the pool with previously published packages
+        continue-on-error: true
+        run: |
+          git fetch origin gh-pages --depth 1
+          mkdir -p dist/apt/public/pool/main
+          git archive origin/gh-pages apt/pool/main 2>/dev/null | tar -x -C /tmp/old || true
+          [ -d /tmp/old/apt/pool/main ] && cp -n /tmp/old/apt/pool/main/*.deb dist/apt/public/pool/main/ || true
+
+      - name: build and sign the apt repository
+        env:
+          APT_GPG_PRIVATE_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
+          APT_GPG_KEY_ID: ${{ vars.APT_GPG_KEY_ID }}
+        run: |
+          if [ -n "${APT_GPG_PRIVATE_KEY}" ]; then
+            printf '%s' "$APT_GPG_PRIVATE_KEY" | gpg --batch --import
+            ./dist/apt/build-repo.sh --debs dist/out --out dist/apt/public --key "${APT_GPG_KEY_ID}"
+          else
+            echo "::warning::no APT_GPG_PRIVATE_KEY secret, publishing an unsigned repository"
+            ./dist/apt/build-repo.sh --debs dist/out --out dist/apt/public
+          fi
+
+      - name: attach the package to the release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/out/*.deb
+            dist/out/SHA256SUMS
+          body: |
+            ## linucast ${{ steps.v.outputs.version }}
+
+            Single binary, no Python, no OpenCV. Install with `sudo apt install ./linucast_${{ steps.v.outputs.version }}_amd64.deb`
+            or add the APT repository (see the README).
+
+            **Known limitation:** the virtual camera path has not been verified on
+            real hardware yet. The engine, the compositor and the package are
+            tested; the v4l2loopback handshake is exercised by the CI device job
+            and that job has to pass before this claim can be made. Until then,
+            treat the camera output as untested.
+
+      - name: publish the apt repository to gh-pages under /apt
+        if: github.ref_type == 'tag'
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: dist/apt/public
+          destination_dir: apt
+          keep_files: true

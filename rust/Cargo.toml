@@ -4,6 +4,7 @@ members = [
     "crates/linucast-core",
     "crates/linucast-v4l2",
     "crates/linucast-engine",
+    "crates/linucast-infer",
 ]
 
 [workspace.package]
@@ -16,6 +17,7 @@ repository = "https://github.com/Adelkazzaz/Linucast"
 [workspace.dependencies]
 linucast-core = { path = "crates/linucast-core" }
 linucast-v4l2 = { path = "crates/linucast-v4l2" }
+linucast-infer = { path = "crates/linucast-infer" }
 anyhow = "1"
 thiserror = "1"
 libc = "0.2"
@@ -23,6 +25,7 @@ log = "0.4"
 env_logger = "0.11"
 clap = { version = "4", features = ["derive"] }
 png = "0.17"
+rayon = "1"
 
 [profile.release]
 opt-level = 3

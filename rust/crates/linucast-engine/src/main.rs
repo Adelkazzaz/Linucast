@@ -15,9 +15,7 @@ use clap::Parser;
 use linucast_core::color::RgbImage;
 use linucast_core::compositor::{BackgroundMode, Compositor, CompositorConfig};
 use linucast_core::config::{parse_resolution, Config};
-use linucast_v4l2::{
-    CaptureSource, FileSink, MemorySink, TestPattern, V4l2Capture, V4l2Output,
-};
+use linucast_v4l2::{CaptureSource, FileSink, MemorySink, TestPattern, V4l2Capture, V4l2Output};
 
 use pipeline::{EllipseMask, MaskSource, NoMask, PipelineOptions};
 
@@ -92,7 +90,19 @@ struct Args {
     #[arg(long, default_value_t = 0)]
     frames: u64,
 
-    /// Mask source: none, ellipse
+    /// ONNX segmentation model for --mask model
+    #[arg(long)]
+    model: Option<String>,
+
+    /// Run the model every N frames and reuse the last mask in between
+    #[arg(long, default_value_t = 2)]
+    model_stride: u64,
+
+    /// Probability threshold for the model's mask
+    #[arg(long, default_value_t = 0.5)]
+    model_threshold: f32,
+
+    /// Mask source: none, ellipse, model
     #[arg(long, default_value = "none")]
     mask: String,
 
@@ -103,6 +113,10 @@ struct Args {
     /// Run the compositor over N synthetic frames and report timings, no devices
     #[arg(long, default_value_t = 0)]
     bench: u64,
+
+    /// Build the alpha at 1/N resolution (1 disables, 2 is the default)
+    #[arg(long, default_value_t = 2)]
+    alpha_scale: u32,
 
     /// Seconds between progress lines
     #[arg(long, default_value_t = 5)]
@@ -132,6 +146,7 @@ fn compositor_config(args: &Args, cfg: &Config) -> anyhow::Result<CompositorConf
         threshold: args.threshold,
         temporal_alpha: cfg.temporal_alpha,
         zoom: args.zoom.clamp(1.0, 8.0),
+        alpha_scale: args.alpha_scale.clamp(1, 4),
     })
 }
 
@@ -201,7 +216,19 @@ fn run(args: Args) -> anyhow::Result<()> {
     let mut masks: Box<dyn MaskSource> = match args.mask.as_str() {
         "none" => Box::new(NoMask),
         "ellipse" => Box::new(EllipseMask::new(64, 36)),
-        other => anyhow::bail!("unknown --mask {other:?}; use none or ellipse"),
+        "model" => {
+            let path = args
+                .model
+                .clone()
+                .ok_or_else(|| anyhow::anyhow!("--mask model needs --model <path>"))?;
+            // No backend is compiled in yet, so this is where a real loader goes.
+            // Saying so plainly beats starting and producing a frozen frame.
+            anyhow::bail!(
+                "no inference backend is compiled into this build, so {path} cannot be loaded yet; \
+                 see docs/inference.md for the two runtime options"
+            );
+        }
+        other => anyhow::bail!("unknown --mask {other:?}; use none, ellipse or model"),
     };
 
     let opts = PipelineOptions {
@@ -218,7 +245,14 @@ fn run(args: Args) -> anyhow::Result<()> {
                 .clone()
                 .ok_or_else(|| anyhow::anyhow!("--sink png needs --png-dir"))?;
             let mut sink = png_sink::PngSink::new(Path::new(&dir), w, h, args.png_every)?;
-            pipeline::run(source.as_mut(), &mut sink, &mut compositor, masks.as_mut(), &opts, |_, _| Ok(()))?
+            pipeline::run(
+                source.as_mut(),
+                &mut sink,
+                &mut compositor,
+                masks.as_mut(),
+                &opts,
+                |_, _| Ok(()),
+            )?
         }
         "file" => {
             let path = args
@@ -226,7 +260,14 @@ fn run(args: Args) -> anyhow::Result<()> {
                 .clone()
                 .ok_or_else(|| anyhow::anyhow!("--sink file needs --sink-file"))?;
             let mut sink = FileSink::create(Path::new(&path), w, h)?;
-            pipeline::run(source.as_mut(), &mut sink, &mut compositor, masks.as_mut(), &opts, |_, _| Ok(()))?
+            pipeline::run(
+                source.as_mut(),
+                &mut sink,
+                &mut compositor,
+                masks.as_mut(),
+                &opts,
+                |_, _| Ok(()),
+            )?
         }
         "v4l2" => {
             let mut sink = V4l2Output::open(&args.output, w, h, args.fps)?;
@@ -237,23 +278,51 @@ fn run(args: Args) -> anyhow::Result<()> {
                 sink.format().format.name(),
                 args.output
             );
-            pipeline::run(source.as_mut(), &mut sink, &mut compositor, masks.as_mut(), &opts, |_, _| Ok(()))?
+            pipeline::run(
+                source.as_mut(),
+                &mut sink,
+                &mut compositor,
+                masks.as_mut(),
+                &opts,
+                |_, _| Ok(()),
+            )?
         }
         "none" => {
             let mut sink = MemorySink::new(w, h);
-            pipeline::run(source.as_mut(), &mut sink, &mut compositor, masks.as_mut(), &opts, |_, _| Ok(()))?
+            pipeline::run(
+                source.as_mut(),
+                &mut sink,
+                &mut compositor,
+                masks.as_mut(),
+                &opts,
+                |_, _| Ok(()),
+            )?
         }
         "auto" => {
             if Path::new(&args.output).exists() {
                 let mut sink = V4l2Output::open(&args.output, w, h, args.fps)?;
-                pipeline::run(source.as_mut(), &mut sink, &mut compositor, masks.as_mut(), &opts, |_, _| Ok(()))?
+                pipeline::run(
+                    source.as_mut(),
+                    &mut sink,
+                    &mut compositor,
+                    masks.as_mut(),
+                    &opts,
+                    |_, _| Ok(()),
+                )?
             } else {
                 log::warn!(
                     "{} does not exist, so no virtual camera; compositing only",
                     args.output
                 );
                 let mut sink = MemorySink::new(w, h);
-                pipeline::run(source.as_mut(), &mut sink, &mut compositor, masks.as_mut(), &opts, |_, _| Ok(()))?
+                pipeline::run(
+                    source.as_mut(),
+                    &mut sink,
+                    &mut compositor,
+                    masks.as_mut(),
+                    &opts,
+                    |_, _| Ok(()),
+                )?
             }
         }
         other => anyhow::bail!("unknown --sink {other:?}; use auto, v4l2, png, file or none"),
@@ -293,22 +362,36 @@ fn bench(args: &Args, cfg: CompositorConfig, w: u32, h: u32) -> anyhow::Result<(
     if samples.is_empty() {
         anyhow::bail!("bench produced no frames");
     }
+    let threads = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1);
     samples.sort_by(|a, b| a.partial_cmp(b).unwrap());
     let avg = samples.iter().sum::<f64>() / samples.len() as f64;
     let p50 = samples[samples.len() / 2];
     let p95 = samples[((samples.len() as f64 * 0.95) as usize).min(samples.len() - 1)];
     let max = samples[samples.len() - 1];
+    let t = comp.timing;
     println!(
-        "bench {} frames at {}x{} {}: avg {:.2} ms p50 {:.2} ms p95 {:.2} ms max {:.2} ms ({:.0} fps ceiling) in {:.2}s",
+        "bench {} frames at {}x{} {} ({} thread{}): avg {:.2} ms p50 {:.2} ms p95 {:.2} ms max {:.2} ms ({:.0} fps ceiling)",
         samples.len(),
         w,
         h,
         comp.config().mode.as_str(),
+        threads,
+        if threads == 1 { "" } else { "s" },
         avg,
         p50,
         p95,
         max,
-        1000.0 / avg.max(1e-6),
+        1000.0 / avg.max(1e-6)
+    );
+    println!(
+        "  last frame stages: crop/sample {:.2} ms, mask {:.2} ms, effect {:.2} ms, blend {:.2} ms (total {:.2} ms) in {:.2}s wall",
+        t.sample_us as f64 / 1000.0,
+        t.mask_us as f64 / 1000.0,
+        t.effect_us as f64 / 1000.0,
+        t.blend_us as f64 / 1000.0,
+        t.total_ms(),
         elapsed.as_secs_f64()
     );
     Ok(())

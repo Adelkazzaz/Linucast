@@ -4,6 +4,8 @@
 //! into the output geometry, threshold it, feather it and blend it over time so
 //! the edge does not crawl.
 
+use rayon::prelude::*;
+
 /// Single channel 8-bit mask. 255 means "person", 0 means "background".
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Mask {
@@ -30,8 +32,16 @@ impl Mask {
     }
 
     pub fn from_data(width: u32, height: u32, data: Vec<u8>) -> Self {
-        assert_eq!(data.len(), (width as usize) * (height as usize), "mask size");
-        Self { width, height, data }
+        assert_eq!(
+            data.len(),
+            (width as usize) * (height as usize),
+            "mask size"
+        );
+        Self {
+            width,
+            height,
+            data,
+        }
     }
 
     pub fn get(&self, x: u32, y: u32) -> u8 {
@@ -122,9 +132,10 @@ impl Mask {
 /// Hard threshold: everything above `t` becomes 255, everything else 0.
 pub fn threshold(src: &Mask, t: u8) -> Mask {
     let mut out = Mask::new(src.width, src.height);
-    for (d, s) in out.data.iter_mut().zip(src.data.iter()) {
-        *d = if *s >= t { 255 } else { 0 };
-    }
+    out.data
+        .par_iter_mut()
+        .zip(src.data.par_iter())
+        .for_each(|(d, s)| *d = if *s >= t { 255 } else { 0 });
     out
 }
 
@@ -161,9 +172,9 @@ pub fn box_blur(src: &Mask, radius: u32) -> Mask {
     }
     let r = radius as usize;
     let mut tmp = vec![0u8; w * h];
-    for y in 0..h {
-        blur_row(&src.data[y * w..(y + 1) * w], &mut tmp[y * w..(y + 1) * w], r);
-    }
+    tmp.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
+        blur_row(&src.data[y * w..(y + 1) * w], row, r);
+    });
     let mut out = vec![0u8; w * h];
     let mut col = vec![0u8; h];
     let mut col_out = vec![0u8; h];
@@ -275,8 +286,16 @@ mod tests {
         for x in 1..32 {
             assert!(b.data[x] >= b.data[x - 1], "not monotone at {x}");
         }
-        assert!(b.data[12] < 20, "left of the edge should stay dark: {}", b.data[12]);
-        assert!(b.data[20] > 235, "right of the edge should stay bright: {}", b.data[20]);
+        assert!(
+            b.data[12] < 20,
+            "left of the edge should stay dark: {}",
+            b.data[12]
+        );
+        assert!(
+            b.data[20] > 235,
+            "right of the edge should stay bright: {}",
+            b.data[20]
+        );
         let l = b.data[15] as i32;
         let r = b.data[16] as i32;
         assert!((l - (255 - r)).abs() <= 2, "asymmetric ramp {l} vs {r}");
@@ -291,7 +310,10 @@ mod tests {
         let one = box_blur(&m, 4);
         let three = feather(&m, 8);
         let span = |mm: &Mask| mm.data.iter().filter(|v| **v > 10 && **v < 245).count();
-        assert!(span(&three) >= span(&one), "three passes should widen the ramp");
+        assert!(
+            span(&three) >= span(&one),
+            "three passes should widen the ramp"
+        );
         assert!(span(&three) > 10, "ramp should span more than a few pixels");
     }
 
@@ -303,7 +325,10 @@ mod tests {
         }
         let s = m.sample_region(0.0, 0.0, 8.0, 8.0, 8, 8);
         for i in 0..64 {
-            assert!((s.data[i] as i32 - m.data[i] as i32).abs() <= 8, "pixel {i}");
+            assert!(
+                (s.data[i] as i32 - m.data[i] as i32).abs() <= 8,
+                "pixel {i}"
+            );
         }
     }
 
@@ -323,7 +348,11 @@ mod tests {
             }
         }
         let right = m.sample_region(8.0, 0.0, 8.0, 16.0, 8, 8);
-        assert!(right.data.iter().all(|v| *v > 200), "right half: {:?}", &right.data[..8]);
+        assert!(
+            right.data.iter().all(|v| *v > 200),
+            "right half: {:?}",
+            &right.data[..8]
+        );
         let left = m.sample_region(0.0, 0.0, 8.0, 16.0, 8, 8);
         assert!(left.data.iter().all(|v| *v < 55));
     }
@@ -356,6 +385,10 @@ mod tests {
         let dark = Mask::filled(4, 4, 0);
         s.blend(&dark);
         let bright = Mask::filled(4, 4, 255);
-        assert_eq!(s.blend(&bright).data[0], 255, "a scene change should snap, not smear");
+        assert_eq!(
+            s.blend(&bright).data[0],
+            255,
+            "a scene change should snap, not smear"
+        );
     }
 }
