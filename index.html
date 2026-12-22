@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Linucast — a virtual camera for Linux</title>
+<meta name="description" content="Linucast is an open-source virtual camera for Linux: background blur, removal and replacement with face-tracking auto-frame. Runs on your CPU. A Linux alternative to NVIDIA Broadcast.">
+<style>
+  :root{
+    --bg:#0b0f14;
+    --panel:#111823;
+    --panel-2:#0e141d;
+    --line:#1e2a3a;
+    --text:#e8eef7;
+    --muted:#93a4b8;
+    --accent:#4ee3b0;
+    --accent-2:#4ea8ff;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:
+      radial-gradient(1100px 520px at 12% -12%, rgba(78,227,176,.16), transparent 60%),
+      radial-gradient(900px 500px at 92% 0%, rgba(78,168,255,.14), transparent 55%),
+      var(--bg);
+    color:var(--text);
+    font-family:var(--sans);
+    line-height:1.6;
+    -webkit-font-smoothing:antialiased;
+  }
+  a{color:var(--accent-2);text-decoration:none}
+  a:hover{text-decoration:underline}
+  .wrap{max-width:1080px;margin:0 auto;padding:0 22px}
+  header{border-bottom:1px solid var(--line);backdrop-filter:blur(6px)}
+  .nav{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 0}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:.02em}
+  .dot{width:10px;height:10px;border-radius:50%;background:linear-gradient(135deg,var(--accent),var(--accent-2));box-shadow:0 0 16px rgba(78,227,176,.7)}
+  .nav a.ghost{color:var(--muted);font-size:14px}
+  .nav a.ghost:hover{color:var(--text);text-decoration:none}
+
+  .hero{padding:76px 0 40px}
+  .eyebrow{
+    display:inline-flex;align-items:center;gap:8px;
+    font-family:var(--mono);font-size:12px;letter-spacing:.12em;text-transform:uppercase;
+    color:var(--accent);border:1px solid rgba(78,227,176,.35);
+    background:rgba(78,227,176,.07);padding:6px 12px;border-radius:999px;
+  }
+  h1{
+    font-size:clamp(34px,6vw,62px);
+    line-height:1.05;letter-spacing:-.02em;
+    margin:22px 0 0;max-width:19ch;
+  }
+  h1 span{background:linear-gradient(120deg,var(--accent),var(--accent-2));-webkit-background-clip:text;background-clip:text;color:transparent}
+  .lede{color:var(--muted);font-size:clamp(16px,2.2vw,19px);max-width:60ch;margin:20px 0 0}
+  .cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:30px}
+  .btn{
+    display:inline-flex;align-items:center;gap:8px;
+    padding:12px 18px;border-radius:10px;font-weight:600;font-size:15px;
+    border:1px solid var(--line);color:var(--text);background:var(--panel);
+  }
+  .btn:hover{text-decoration:none;border-color:#2c3d52}
+  .btn.primary{background:linear-gradient(135deg,rgba(78,227,176,.16),rgba(78,168,255,.16));border-color:rgba(78,227,176,.45);color:#eafff7}
+
+  section{padding:44px 0;border-top:1px solid var(--line)}
+  h2{font-size:clamp(20px,3vw,26px);letter-spacing:-.01em;margin:0 0 6px}
+  .sub{color:var(--muted);margin:0 0 24px;font-size:15px}
+
+  .grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+  .card h3{margin:0 0 6px;font-size:16px}
+  .card p{margin:0;color:var(--muted);font-size:14.5px}
+
+  pre{
+    margin:0;background:var(--panel-2);border:1px solid var(--line);border-radius:12px;
+    padding:16px 18px;overflow-x:auto;font-family:var(--mono);font-size:13px;line-height:1.7;color:#cfe0f2;
+  }
+  pre + pre{margin-top:12px}
+  .cmt{color:#5f748c}
+  .flag{color:var(--accent)}
+
+  table{width:100%;border-collapse:collapse;font-size:14.5px}
+  .scroll{overflow-x:auto;border:1px solid var(--line);border-radius:14px}
+  th,td{text-align:left;padding:13px 16px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600;background:var(--panel-2)}
+  tr:last-child td{border-bottom:none}
+  td.num{font-family:var(--mono);color:var(--text);white-space:nowrap}
+  .muted{color:var(--muted)}
+
+  ul.clean{list-style:none;padding:0;margin:0}
+  ul.clean li{padding:12px 0;border-bottom:1px solid var(--line);color:var(--muted);font-size:14.5px}
+  ul.clean li:last-child{border-bottom:none}
+  ul.clean strong{color:var(--text);font-weight:600}
+
+  footer{border-top:1px solid var(--line);padding:28px 0 46px;color:var(--muted);font-size:13.5px}
+  .foot{display:flex;flex-wrap:wrap;gap:10px 22px;justify-content:space-between;align-items:center}
+  .stats{display:flex;flex-wrap:wrap;gap:8px}
+  .chip{font-family:var(--mono);font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:4px 10px;background:var(--panel-2)}
+  @media (max-width:520px){
+    .hero{padding:52px 0 30px}
+    section{padding:34px 0}
+    pre{font-size:12px}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap nav">
+    <div class="brand"><span class="dot"></span>Linucast</div>
+    <a class="ghost" href="https://github.com/Adelkazzaz/Linucast">GitHub</a>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <div class="hero">
+    <span class="eyebrow">v0.2.0 · Linux · open source</span>
+    <h1>A virtual camera for <span>Linux</span>.</h1>
+    <p class="lede">
+      Blur, remove or replace your background, with face tracking that keeps you
+      framed. It writes to a virtual camera that Zoom, Meet, Teams and OBS can
+      pick up. No NVIDIA GPU: it runs on your CPU.
+    </p>
+    <div class="cta">
+      <a class="btn primary" href="#install">Install</a>
+      <a class="btn" href="https://github.com/Adelkazzaz/Linucast/releases/tag/v0.2.0">Download .deb · 1.7 MB</a>
+    </div>
+  </div>
+
+  <section id="install">
+    <h2>Install</h2>
+    <p class="sub">Debian and Ubuntu, amd64. The package recommends <code>v4l2loopback-dkms</code>, which provides the virtual camera device.</p>
+<pre><span class="cmt"># add the repository, then install</span>
+curl -fsSL https://adelkazzaz.github.io/Linucast/apt/linucast-archive-keyring.asc \
+  | sudo gpg --dearmor -o /usr/share/keyrings/linucast.gpg
+echo <span class="flag">'deb [signed-by=/usr/share/keyrings/linucast.gpg] https://adelkazzaz.github.io/Linucast/apt stable main'</span> \
+  | sudo tee /etc/apt/sources.list.d/linucast.list
+sudo apt update &amp;&amp; sudo apt install linucast</pre>
+<pre><span class="cmt"># or grab the package directly</span>
+wget https://github.com/Adelkazzaz/Linucast/releases/download/v0.2.0/linucast_0.2.0_amd64.deb
+sudo apt install ./linucast_0.2.0_amd64.deb</pre>
+  </section>
+
+  <section>
+    <h2>What it does</h2>
+    <p class="sub">One Rust binary. No Python, no OpenCV, no C++ toolchain.</p>
+    <div class="grid">
+      <div class="card">
+        <h3>Blur</h3>
+        <p>A feathered mask with a quarter-resolution box blur, smoothed over time so the edge does not crawl.</p>
+      </div>
+      <div class="card">
+        <h3>Remove</h3>
+        <p>Drops the background to black instead of blurring it, for a clean talking-head look.</p>
+      </div>
+      <div class="card">
+        <h3>Replace</h3>
+        <p>Composites your own image behind you, with subpixel crop and zoom on the foreground.</p>
+      </div>
+      <div class="card">
+        <h3>Auto-frame</h3>
+        <p>Tracks the face and keeps it centred, with a Kalman filter on the crop so the frame glides instead of jumping.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Measured performance</h2>
+    <p class="sub">Release build, a single shared vCPU, compositor only, synthetic source: what one frame of each mode costs.</p>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr><th>Mode</th><th>Resolution</th><th>Time per frame</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Blur</td><td class="num">1280×720</td><td class="num">14.4 ms</td></tr>
+          <tr><td>Remove</td><td class="num">1280×720</td><td class="num">7.1 ms</td></tr>
+          <tr><td>Blur</td><td class="num">640×480</td><td class="num">4.7 ms</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="sub" style="margin-top:14px">The compositor is parallelised with rayon, so a normal multi-core machine is faster than these single-vCPU figures.</p>
+  </section>
+
+  <section>
+    <h2>Compared with NVIDIA Broadcast</h2>
+    <p class="sub">Broadcast is good at what it does. It is also Windows-only and needs an NVIDIA RTX card. This is the Linux, open-source counterpart.</p>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr><th></th><th>NVIDIA Broadcast</th><th>Linucast</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Platform</td><td class="muted">Windows</td><td>Linux</td></tr>
+          <tr><td>Hardware</td><td class="muted">NVIDIA RTX GPU</td><td>CPU</td></tr>
+          <tr><td>Source</td><td class="muted">Proprietary</td><td>Open source, Apache-2.0</td></tr>
+          <tr><td>Install</td><td class="muted">Installer from NVIDIA</td><td>apt, or a single .deb</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>What is not done yet</h2>
+    <p class="sub">Said plainly, so nobody installs this expecting something it does not do.</p>
+    <ul class="clean">
+      <li><strong>No macOS.</strong> A virtual camera there means a CoreMediaIO Camera Extension, which is different code, needs signing and a real Mac. Later phase, after Linux.</li>
+      <li><strong>No segmentation model yet.</strong> The mask source today is a synthetic ellipse. The inference plumbing is in place, the runtime choice is open.</li>
+      <li><strong>amd64 only in practice.</strong> arm64 builds; it has never been run.</li>
+      <li><strong>No Fedora or Arch packages.</strong> Only the .deb and this APT repository exist.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Requirements</h2>
+    <ul class="clean">
+      <li><strong>Linux with V4L2</strong>, x86_64, glibc 2.28 or newer.</li>
+      <li><strong>v4l2loopback</strong> for the virtual camera: <code>v4l2loopback-dkms</code> on Debian and Ubuntu, <code>akmod-v4l2loopback</code> from RPM Fusion on Fedora.</li>
+    </ul>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap foot">
+    <div class="stats">
+      <span class="chip">v0.2.0</span>
+      <span class="chip">.deb 1.7 MB</span>
+      <span class="chip">77 unit tests</span>
+      <span class="chip">Apache-2.0</span>
+    </div>
+    <div><a href="https://github.com/Adelkazzaz/Linucast">github.com/Adelkazzaz/Linucast</a></div>
+  </div>
+</footer>
+
+</body>
+</html>
