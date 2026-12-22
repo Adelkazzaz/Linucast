@@ -58,17 +58,17 @@ jobs:
           [ -d /tmp/old/apt/pool/main ] && cp -n /tmp/old/apt/pool/main/*.deb dist/apt/pool/main/ || true
 
       - name: build and sign the apt repository
+        # Only when the archive key exists. An unsigned repository is worse than
+        # none: apt refuses it, and there is nothing to publish without the key
+        # anyway (see the gh-pages step below).
+        if: vars.APT_GPG_KEY_ID != ''
         env:
           APT_GPG_PRIVATE_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
           APT_GPG_KEY_ID: ${{ vars.APT_GPG_KEY_ID }}
         run: |
-          if [ -n "${APT_GPG_PRIVATE_KEY}" ]; then
-            printf '%s' "$APT_GPG_PRIVATE_KEY" | gpg --batch --import
-            ./packaging/apt/build-repo.sh --debs dist/out --out dist/apt --key "${APT_GPG_KEY_ID}"
-          else
-            echo "::warning::no APT_GPG_PRIVATE_KEY secret, publishing an unsigned repository"
-            ./packaging/apt/build-repo.sh --debs dist/out --out dist/apt
-          fi
+          sudo apt-get install -y dpkg-dev >/dev/null
+          printf '%s' "$APT_GPG_PRIVATE_KEY" | gpg --batch --import
+          ./packaging/apt/build-repo.sh --debs dist/out --out dist/apt --key "${APT_GPG_KEY_ID}"
 
       - name: attach the package to the release
         if: github.ref_type == 'tag'
