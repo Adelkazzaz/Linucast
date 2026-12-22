@@ -1,0 +1,22 @@
+[package]
+name = "linucast-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "linucast-engine"
+path = "src/main.rs"
+
+[dependencies]
+linucast-core.workspace = true
+linucast-v4l2.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+log.workspace = true
+env_logger.workspace = true
+png.workspace = true
+
+[dev-dependencies]

@@ -1,0 +1,50 @@
+name: ci
+
+on:
+  push:
+    branches: [main, rust-rewrite]
+  pull_request:
+
+jobs:
+  unit:
+    name: build and unit tests (no devices)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: format
+        working-directory: rust
+        run: cargo fmt --all -- --check
+      - name: clippy
+        working-directory: rust
+        run: cargo clippy --workspace --all-targets
+      - name: unit tests
+        working-directory: rust
+        run: cargo test --workspace
+
+  device:
+    name: loopback device test
+    runs-on: ubuntu-24.04
+    needs: unit
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: build release
+        working-directory: rust
+        run: cargo build --release -p linucast-engine
+      - name: kernel bits
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y linux-headers-"$(uname -r)" v4l2loopback-dkms v4l-utils ffmpeg
+          sudo modprobe v4l2loopback video_nr=10 card_label=LinucastTest exclusive_caps=1
+          v4l2-ctl --list-devices
+      - name: device test
+        run: sudo -E env "PATH=$PATH" ./ci/device-test.sh
