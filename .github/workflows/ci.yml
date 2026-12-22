@@ -4,10 +4,15 @@ on:
   push:
     branches: [main, rust-rewrite]
   pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  unit:
-    name: build and unit tests (no devices)
+  test:
+    name: format, clippy, unit tests
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -15,53 +20,67 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: rust
       - name: format
-        working-directory: rust
         run: cargo fmt --all -- --check
       - name: clippy
-        working-directory: rust
         run: cargo clippy --workspace --all-targets
       - name: unit tests
-        working-directory: rust
         run: cargo test --workspace
 
   device:
     name: loopback device test
+    # The module has to be compiled against the runner's kernel, which costs
+    # minutes, so this job runs where it matters: pull requests, tags and by
+    # hand. Ordinary pushes get the fast job above.
+    if: >-
+      github.event_name == 'pull_request' ||
+      github.event_name == 'workflow_dispatch' ||
+      startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-24.04
-    # deliberately independent of the unit job: the device test is the one
-    # result that cannot be reproduced without hardware, so a lint failure must
-    # never hide it
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: rust
       - name: build release
-        working-directory: rust
         run: cargo build --release -p linucast-engine
-      - name: kernel bits
-        # Never fail here. If the module cannot load, the device test below must
-        # still run and say what is missing, and its output must reach the public
-        # run page so it can be read without credentials.
+
+      - name: kernel release
+        id: kernel
+        run: echo "release=$(uname -r)" >> "$GITHUB_OUTPUT"
+
+      # The compiled module is cached per kernel release, which turns a ten
+      # minute job into a one minute job on every run after the first.
+      - uses: actions/cache@v4
+        with:
+          path: /tmp/v4l2loopback.ko
+          key: v4l2loopback-${{ runner.arch }}-${{ steps.kernel.outputs.release }}
+
+      - name: kernel module
         run: |
           set -x
-          echo "kernel: $(uname -r)"
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends v4l-utils ffmpeg >/dev/null
-          sudo apt-get install -y "linux-headers-$(uname -r)" || sudo apt-get install -y linux-headers-generic || true
-          sudo apt-get install -y v4l2loopback-dkms || sudo apt-get install -y v4l2loopback-modules || true
-          sudo dkms status || true
-          sudo modprobe v4l2loopback video_nr=10 card_label=LinucastTest exclusive_caps=1 || true
+          if [ -f /tmp/v4l2loopback.ko ]; then
+            echo "using the cached module for $(uname -r)"
+          else
+            sudo apt-get update -qq
+            sudo apt-get install -y "linux-headers-$(uname -r)" || sudo apt-get install -y linux-headers-generic || true
+            sudo apt-get install -y v4l2loopback-dkms || true
+            sudo modprobe v4l2loopback video_nr=10 card_label=LinucastTest exclusive_caps=1 || true
+            ko=$(sudo find "/lib/modules/$(uname -r)" -name 'v4l2loopback.ko*' | head -1)
+            if [ -n "$ko" ]; then
+              sudo cp "$ko" /tmp/v4l2loopback.ko
+              sudo chmod 644 /tmp/v4l2loopback.ko
+            fi
+          fi
+          sudo apt-get install -y --no-install-recommends ffmpeg v4l-utils >/dev/null
+          if [ -f /tmp/v4l2loopback.ko ]; then
+            sudo insmod /tmp/v4l2loopback.ko video_nr=10 card_label=LinucastTest exclusive_caps=1 || true
+          fi
           {
-            echo "### kernel bits"
+            echo "### kernel"
             echo '```'
             uname -r
-            lsmod | grep -E 'v4l2loopback|vivid' || echo "no v4l2loopback module loaded"
+            lsmod | grep -E 'v4l2loopback' || echo "v4l2loopback not loaded"
             ls -l /dev/video* 2>&1 || true
-            v4l2-ctl --list-devices 2>&1 || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -87,10 +106,9 @@ jobs:
           emit() {
             while IFS= read -r line; do
               [ -z "$line" ] && continue
-              line=$(printf '%s' "$line" | tr -d '\r' | sed 's/%/%25/g; s/\r//g')
+              line=$(printf '%s' "$line" | tr -d '\r' | sed 's/%/%25/g')
               echo "::error::$1 $line"
             done
           }
           tail -40 /tmp/device-test.log 2>/dev/null | emit "device-test:"
           tail -20 /tmp/linucast-engine.log 2>/dev/null | emit "engine:"
-

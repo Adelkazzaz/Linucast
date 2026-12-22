@@ -13,7 +13,7 @@ set -uo pipefail
 DEV="${LINUCAST_TEST_OUTPUT:-/dev/video10}"
 NR="${DEV##*/video}"
 FRAMES="${FRAMES:-120}"
-ENGINE="${ENGINE:-$(cd "$(dirname "$0")/.." && pwd)/rust/target/release/linucast-engine}"
+ENGINE="${ENGINE:-$(cd "$(dirname "$0")/.." && pwd)/target/release/linucast-engine}"
 RES="${RES:-640x480}"
 W="${RES%x*}"; H="${RES#*x}"
 fail() {
