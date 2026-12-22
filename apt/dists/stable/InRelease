@@ -8,24 +8,24 @@ Codename: stable
 Architectures: amd64
 Components: main
 Description: Linucast virtual camera packages
-Date: Tue, 22 Dec 2026 18:32:44 +0000
+Date: Tue, 22 Dec 2026 18:41:06 +0000
 MD5Sum:
- e72ae08df3754bbc748daa7f281ba40b             1065 main/binary-amd64/Packages
- ced5fcc43eee06863fdc1cf20fbc8213              708 main/binary-amd64/Packages.gz
+ 39966d8e4ef3bf9a4114404a02ab65e0             1065 main/binary-amd64/Packages
+ 9f283acc468406a44dfbc279e282fcc2              705 main/binary-amd64/Packages.gz
 SHA256:
- 2787744a379b5827fe7dc6d98dc1f85a3e83c808dbaad7bc0b26a0ac7c68f518             1065 main/binary-amd64/Packages
- 1d75afa526605d1fce03ac828edaad3e2b3ecfb0cf86b16d1ebb5973c92731a5              708 main/binary-amd64/Packages.gz
+ 12fdd7dabfd41c74b650a4ab50143025c1fb161aaed19c84cb8519becac49d89             1065 main/binary-amd64/Packages
+ a10eda51da0e1cd042b95f2c5a425dc238b6b322068517075e7f07c6de0ffff9              705 main/binary-amd64/Packages.gz
 -----BEGIN PGP SIGNATURE-----
 
-iQGzBAEBCgAdFiEEa1tW3xMeD+lcE7DHEq18psuGItwFAmsqwkwACgkQEq18psuG
-ItxMRQwAnwWe8TActitlU8qxB00OGNNeBwZ2r3jojcoD1s9oEvbNmYZLVFBgFUmp
-W/ZW++NhXy0WTKNLTxZzu0vNInaurOZH3Wfpg1P1/o6c6j9x7BCWLv8hOXRz+MJR
-GPYTr02B2DVyc0GO0ha5nwQ1y9yw4KcPLYJQVezTdRxWpQ31JaKzwWQnr3MoriOU
-2eVlM2MUMWdW7ZhZc4QU/XjXNSGHS/dSa9mePnlg8xZ2tGjRQ1pXZLOOWE6auKen
-FAjYVvZ5B0ACZkngFK9HVfNgboovH83XrsZIJWeFlxjuxSzOYwlE+vvgmv/olLHf
-zIo3YRW5hdbPt1K+DLTkWrnxpBgI2YUcnMqp6oxBpEf7yoqV3BocqnauH05dJvNA
-pCT6pSwC3CTjHZ1FxWQwYpHXU8IpOtYsrVUFXAzZeXUlQ+WH8/UsALRocz/53BeP
-rKNbQqaKObzSLAJuuTU0VsbbQOlrPx4Qnm9T5DH6kc3CEM3fiNTBmFBp23Lgv9G9
-aPeqb3wf
-=HYmg
+iQGzBAEBCgAdFiEEa1tW3xMeD+lcE7DHEq18psuGItwFAmsqxEIACgkQEq18psuG
+Itzc8wwAjCA2VIDoywjZBXiRw57M8j36mG+1KRZdfi6rpr0NzJYnTbts24g02iNT
+e5dMxzWqDedN+8ofudoQCnHrgiDscE/7WLVwTx0H42Z7yPRUIZMvR+fy61botS59
+3dP1swwdrFcADeI5izEOkSi9yR2j4ALSS7CyBN+ztz5epem2TE6z0kHp0vmWbC3v
+I3ZpDrJQFmEv/7g88wTIa/5vDz+XnbVr7ca+A/pJc9amFJJ/DuL1RTkY3RmVki3L
+BKXbO//Xx2zqx9eyZaEk4JHGelqFdADA0s8SPo77IfxYZ9DFRthoZV8MpYT1f5nq
+WXKcmNLQP3L/1w5mg81kwOLLnULAQMwVTOULKloGvPU7NoB4F8VCspQ01Nzd3w/o
+tsMpAHCkkaURjry608BSSJIF8bb/HlQz7T9fH2Kgugli1MgOzRdwH8SR3inzmP6k
+wncRpdoecv4z0j7qVrGfdGiWG9JKbOC0d2vSkHRne6OB4jyz6CENGg35ztPuIjyE
+S6WldDeS
+=hrrK
 -----END PGP SIGNATURE-----
