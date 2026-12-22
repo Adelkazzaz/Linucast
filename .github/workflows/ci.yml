@@ -77,7 +77,9 @@ jobs:
             sudo apt-get update -qq || echo "apt-get update failed; trying the install anyway"
             want="$(dpkg-query -W -f='${Version}' v4l2loopback-dkms 2>/dev/null || echo none)"
             have="$(cat /tmp/v4l2loopback.version 2>/dev/null || echo none)"
-            if [ -f /tmp/v4l2loopback.ko ] && [ "$want" = "$have" ] && [ "$want" != none ]; then
+            # the version file is not enough: check what the .ko itself says
+            have_ko="$(modinfo -F version /tmp/v4l2loopback.ko 2>/dev/null || echo none)"
+            if [ -f /tmp/v4l2loopback.ko ] && [ "$want" = "$have" ] && [ "$want" = "$have_ko" ] && [ "$want" != none ]; then
               echo "using the cached module for $(uname -r), built from v4l2loopback-dkms $have"
             else
               echo "rebuilding the module: cache says $have, installed package is $want"
@@ -88,7 +90,13 @@ jobs:
               if [ -n "$ko" ]; then
                 sudo cp "$ko" /tmp/v4l2loopback.ko
                 sudo chmod 644 /tmp/v4l2loopback.ko
-                dpkg-query -W -f='${Version}' v4l2loopback-dkms > /tmp/v4l2loopback.version 2>/dev/null || echo none > /tmp/v4l2loopback.version
+                built="$(modinfo -F version /tmp/v4l2loopback.ko 2>/dev/null || echo none)"
+                if [ "$built" = "$want" ]; then
+                  echo "$want" > /tmp/v4l2loopback.version
+                else
+                  echo "not caching: the .ko says $built, the package is $want" >&2
+                  rm -f /tmp/v4l2loopback.version
+                fi
               fi
             fi
             sudo apt-get install -y --no-install-recommends ffmpeg v4l-utils
