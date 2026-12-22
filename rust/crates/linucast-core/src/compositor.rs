@@ -295,32 +295,45 @@ pub fn sample_rgb_region(src: &RgbImage, r: RectF, dst: &mut RgbImage) {
     let sy = r.h / oh as f32;
     let max_x = (sw - 1) as f32;
     let max_y = (sh - 1) as f32;
-    for oy in 0..oh {
-        let fy = (r.y + (oy as f32 + 0.5) * sy - 0.5).clamp(0.0, max_y);
-        let y0 = fy.floor() as usize;
-        let y1 = (y0 + 1).min(sh - 1);
-        let wy = fy - y0 as f32;
-        for ox in 0..ow {
-            let fx = (r.x + (ox as f32 + 0.5) * sx - 0.5).clamp(0.0, max_x);
-            let x0 = fx.floor() as usize;
-            let x1 = (x0 + 1).min(sw - 1);
-            let wx = fx - x0 as f32;
-            let i00 = (y0 * sw + x0) * 3;
-            let i10 = (y0 * sw + x1) * 3;
-            let i01 = (y1 * sw + x0) * 3;
-            let i11 = (y1 * sw + x1) * 3;
-            let o = (oy * ow + ox) * 3;
-            for c in 0..3 {
-                let p00 = src.data[i00 + c] as f32;
-                let p10 = src.data[i10 + c] as f32;
-                let p01 = src.data[i01 + c] as f32;
-                let p11 = src.data[i11 + c] as f32;
-                let top = p00 + (p10 - p00) * wx;
-                let bot = p01 + (p11 - p01) * wx;
-                dst.data[o + c] = (top + (bot - top) * wy).round().clamp(0.0, 255.0) as u8;
-            }
-        }
+
+    // The horizontal mapping is the same for every row, so compute it once and
+    // keep the weights in 8-bit fixed point. The inner loop is then integer only.
+    let mut x0 = vec![0usize; ow];
+    let mut x1 = vec![0usize; ow];
+    let mut wx = vec![0u32; ow];
+    for ox in 0..ow {
+        let fx = (r.x + (ox as f32 + 0.5) * sx - 0.5).clamp(0.0, max_x);
+        let i0 = fx.floor() as usize;
+        x0[ox] = i0 * 3;
+        x1[ox] = (i0 + 1).min(sw - 1) * 3;
+        wx[ox] = ((fx - i0 as f32) * 256.0).round().clamp(0.0, 256.0) as u32;
     }
+
+    let row_bytes = ow * 3;
+    dst.data
+        .par_chunks_mut(row_bytes)
+        .enumerate()
+        .for_each(|(oy, row)| {
+            let fy = (r.y + (oy as f32 + 0.5) * sy - 0.5).clamp(0.0, max_y);
+            let y0 = fy.floor() as usize;
+            let y1 = (y0 + 1).min(sh - 1);
+            let wy = ((fy - y0 as f32) * 256.0).round().clamp(0.0, 256.0) as u32;
+            let iwy = 256 - wy;
+            let row_a = &src.data[y0 * sw * 3..(y0 + 1) * sw * 3];
+            let row_b = &src.data[y1 * sw * 3..(y1 + 1) * sw * 3];
+            for ox in 0..ow {
+                let a0 = x0[ox];
+                let a1 = x1[ox];
+                let w = wx[ox];
+                let iw = 256 - w;
+                let o = ox * 3;
+                for c in 0..3 {
+                    let top = (row_a[a0 + c] as u32 * iw + row_a[a1 + c] as u32 * w + 128) >> 8;
+                    let bot = (row_b[a0 + c] as u32 * iw + row_b[a1 + c] as u32 * w + 128) >> 8;
+                    row[o + c] = ((top * iwy + bot * wy + 128) >> 8) as u8;
+                }
+            }
+        });
 }
 
 #[inline]
@@ -405,32 +418,37 @@ pub fn blur_rgb(img: &RgbImage, strength: u32) -> Vec<u8> {
     box_blur(&mut small, lw, lh, 3, r);
 
     let mut out = vec![0u8; w * h * 3];
-    for oy in 0..h {
+    let mut x0 = vec![0usize; w];
+    let mut x1 = vec![0usize; w];
+    let mut wx = vec![0u32; w];
+    for ox in 0..w {
+        let fx = ((ox as f32 + 0.5) / ds as f32 - 0.5).clamp(0.0, (lw - 1) as f32);
+        let i0 = fx.floor() as usize;
+        x0[ox] = i0 * 3;
+        x1[ox] = (i0 + 1).min(lw - 1) * 3;
+        wx[ox] = ((fx - i0 as f32) * 256.0).round().clamp(0.0, 256.0) as u32;
+    }
+    out.par_chunks_mut(w * 3).enumerate().for_each(|(oy, row)| {
         let fy = ((oy as f32 + 0.5) / ds as f32 - 0.5).clamp(0.0, (lh - 1) as f32);
         let y0 = fy.floor() as usize;
         let y1 = (y0 + 1).min(lh - 1);
-        let wy = fy - y0 as f32;
+        let wy = ((fy - y0 as f32) * 256.0).round().clamp(0.0, 256.0) as u32;
+        let iwy = 256 - wy;
+        let row_a = &small[y0 * lw * 3..(y0 + 1) * lw * 3];
+        let row_b = &small[y1 * lw * 3..(y1 + 1) * lw * 3];
         for ox in 0..w {
-            let fx = ((ox as f32 + 0.5) / ds as f32 - 0.5).clamp(0.0, (lw - 1) as f32);
-            let x0 = fx.floor() as usize;
-            let x1 = (x0 + 1).min(lw - 1);
-            let wx = fx - x0 as f32;
-            let i00 = (y0 * lw + x0) * 3;
-            let i10 = (y0 * lw + x1) * 3;
-            let i01 = (y1 * lw + x0) * 3;
-            let i11 = (y1 * lw + x1) * 3;
-            let o = (oy * w + ox) * 3;
+            let a0 = x0[ox];
+            let a1 = x1[ox];
+            let wgt = wx[ox];
+            let iw = 256 - wgt;
+            let o = ox * 3;
             for c in 0..3 {
-                let p00 = small[i00 + c] as f32;
-                let p10 = small[i10 + c] as f32;
-                let p01 = small[i01 + c] as f32;
-                let p11 = small[i11 + c] as f32;
-                let top = p00 + (p10 - p00) * wx;
-                let bot = p01 + (p11 - p01) * wx;
-                out[o + c] = (top + (bot - top) * wy).round().clamp(0.0, 255.0) as u8;
+                let top = (row_a[a0 + c] as u32 * iw + row_a[a1 + c] as u32 * wgt + 128) >> 8;
+                let bot = (row_b[a0 + c] as u32 * iw + row_b[a1 + c] as u32 * wgt + 128) >> 8;
+                row[o + c] = ((top * iwy + bot * wy + 128) >> 8) as u8;
             }
         }
-    }
+    });
     out
 }
 
