@@ -155,7 +155,15 @@ jobs:
           files: |
             dist/out/*.deb
             dist/out/SHA256SUMS
-          body_path: dist/RELEASE-NOTES.md
+
+      - name: put the generated notes on the release
+        # body_path did not take effect on an existing release, so the notes are
+        # applied explicitly. This is the only thing that writes the release
+        # body, and it writes the generated file.
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit "${GITHUB_REF_NAME}" --notes-file dist/RELEASE-NOTES.md
 
       - name: publish the apt repository to gh-pages under /apt
         # Publishing is a separate decision from releasing: without the archive
