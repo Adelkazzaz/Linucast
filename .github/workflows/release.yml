@@ -25,15 +25,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: rust
 
       - name: build engine
-        working-directory: rust
         run: cargo build --release -p linucast-engine
 
       - name: unit tests must pass before anything is published
-        working-directory: rust
         run: cargo test --workspace
 
       - name: version
