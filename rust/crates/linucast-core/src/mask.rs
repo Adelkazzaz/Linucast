@@ -78,18 +78,44 @@ impl Mask {
         if out_w == 0 || out_h == 0 || self.width == 0 || self.height == 0 {
             return out;
         }
+        let ow = out_w as usize;
+        let oh = out_h as usize;
+        let sw = self.width as usize;
+        let sh = self.height as usize;
         let sx = w / out_w as f32;
         let sy = h / out_h as f32;
-        let max_x = self.width.saturating_sub(1) as f32;
-        let max_y = self.height.saturating_sub(1) as f32;
-        for oy in 0..out_h {
-            let fy = y + (oy as f32 + 0.5) * sy - 0.5;
-            for ox in 0..out_w {
-                let fx = x + (ox as f32 + 0.5) * sx - 0.5;
-                let v = self.bilinear(fx.clamp(0.0, max_x), fy.clamp(0.0, max_y));
-                out.data[(oy as usize) * (out_w as usize) + ox as usize] = v;
-            }
+        let max_x = (sw - 1) as f32;
+        let max_y = (sh - 1) as f32;
+
+        // horizontal mapping is row independent: precompute it in fixed point
+        let mut x0 = vec![0usize; ow];
+        let mut x1 = vec![0usize; ow];
+        let mut wx = vec![0u32; ow];
+        for ox in 0..ow {
+            let fx = (x + (ox as f32 + 0.5) * sx - 0.5).clamp(0.0, max_x);
+            let i0 = fx.floor() as usize;
+            x0[ox] = i0;
+            x1[ox] = (i0 + 1).min(sw - 1);
+            wx[ox] = ((fx - i0 as f32) * 256.0).round().clamp(0.0, 256.0) as u32;
         }
+        out.data.par_chunks_mut(ow).enumerate().for_each(|(oy, row)| {
+            let fy = (y + (oy as f32 + 0.5) * sy - 0.5).clamp(0.0, max_y);
+            let y0 = fy.floor() as usize;
+            let y1 = (y0 + 1).min(sh - 1);
+            let wy = ((fy - y0 as f32) * 256.0).round().clamp(0.0, 256.0) as u32;
+            let iwy = 256 - wy;
+            let row_a = &self.data[y0 * sw..(y0 + 1) * sw];
+            let row_b = &self.data[y1 * sw..(y1 + 1) * sw];
+            for ox in 0..ow {
+                let a0 = x0[ox];
+                let a1 = x1[ox];
+                let wgt = wx[ox];
+                let iw = 256 - wgt;
+                let top = (row_a[a0] as u32 * iw + row_a[a1] as u32 * wgt + 128) >> 8;
+                let bot = (row_b[a0] as u32 * iw + row_b[a1] as u32 * wgt + 128) >> 8;
+                row[ox] = ((top * iwy + bot * wy + 128) >> 8) as u8;
+            }
+        });
         out
     }
 
