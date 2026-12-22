@@ -144,14 +144,23 @@
 
   <section id="install">
     <h2>Install</h2>
-    <p class="sub">Debian and Ubuntu, amd64. The package recommends <code>v4l2loopback-dkms</code>, which provides the virtual camera device.</p>
+    <p class="sub">Debian and Ubuntu, amd64. One command sets up the signed repository and installs the package.</p>
+<pre><span class="cmt"># the whole install, in one line</span>
+curl -fsSL https://adelkazzaz.github.io/Linucast/install.sh | sudo bash</pre>
+    <p class="sub" style="margin-top:14px">It adds the archive key to <code>/usr/share/keyrings</code>, writes one source file, runs <code>apt-get update</code>, and installs the package. Run it twice and nothing is duplicated.</p>
+
+    <h2 style="margin-top:34px">Or do it by hand</h2>
+    <p class="sub">Same result, four commands, if you would rather see each step.</p>
 <pre><span class="cmt"># add the repository, then install</span>
 curl -fsSL https://adelkazzaz.github.io/Linucast/apt/linucast-archive-keyring.asc \
   | sudo gpg --dearmor -o /usr/share/keyrings/linucast.gpg
 echo <span class="flag">'deb [signed-by=/usr/share/keyrings/linucast.gpg] https://adelkazzaz.github.io/Linucast/apt stable main'</span> \
   | sudo tee /etc/apt/sources.list.d/linucast.list
 sudo apt update &amp;&amp; sudo apt install linucast</pre>
-<pre><span class="cmt"># or grab the package directly</span>
+
+    <h2 style="margin-top:34px">Or take the package</h2>
+    <p class="sub">No repository, no updates: the .deb on its own, straight from the release.</p>
+<pre><span class="cmt"># the package by itself</span>
 wget https://github.com/Adelkazzaz/Linucast/releases/download/v0.2.1/linucast_0.2.1_amd64.deb
 sudo apt install ./linucast_0.2.1_amd64.deb</pre>
   </section>
