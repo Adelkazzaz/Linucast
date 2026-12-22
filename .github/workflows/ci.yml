@@ -112,7 +112,7 @@ jobs:
           # which is how a hung device test reports which kernel it hung on.
           # The loaded module's own version, not the installed package's: those
           # two disagreeing is exactly the stale-cache symptom.
-          echo "::warning::device test on $(uname -r), v4l2loopback package $(dpkg-query -W -f='${Version}' v4l2loopback-dkms 2>/dev/null || echo none), loaded module $(cat /sys/module/v4l2loopback/version 2>/dev/null || echo unknown)"
+          echo "::warning::device test on $(uname -r), v4l2loopback package $(dpkg-query -W -f='${Version}' v4l2loopback-dkms 2>/dev/null || echo none), cached .ko $(modinfo -F version /tmp/v4l2loopback.ko 2>/dev/null || echo none), installed .ko $(modinfo -F version v4l2loopback 2>/dev/null || echo none)"
           sudo -E env "PATH=$PATH" ./ci/device-test.sh 2>&1 | tee /tmp/device-test.log
           status=$?
           {
