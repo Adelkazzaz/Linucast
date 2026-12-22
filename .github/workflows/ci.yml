@@ -99,6 +99,9 @@ jobs:
       - name: device test
         run: |
           set -o pipefail
+          # A warning annotation is readable while the job is still running,
+          # which is how a hung device test reports which kernel it hung on.
+          echo "::warning::device test on $(uname -r), v4l2loopback $(modinfo -F version v4l2loopback 2>/dev/null || echo 'not loaded')"
           sudo -E env "PATH=$PATH" ./ci/device-test.sh 2>&1 | tee /tmp/device-test.log
           status=$?
           {

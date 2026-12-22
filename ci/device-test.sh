@@ -64,7 +64,7 @@ grep -q "writing" /tmp/linucast-engine.log || { cat /tmp/linucast-engine.log; fa
 echo "-- reading back with ffmpeg (independent consumer)"
 RAW=/tmp/linucast-readback.gray
 # timeout: a writer that never delivers must fail the job, not hang it
-timeout 60 ffmpeg -hide_banner -loglevel error -f v4l2 -i "$DEV" -frames:v 10 \
+timeout -k 10 60 ffmpeg -hide_banner -loglevel error -f v4l2 -i "$DEV" -frames:v 10 \
        -f rawvideo -pix_fmt gray "$RAW" -y || fail "ffmpeg could not read $DEV"
 SIZE=$(stat -c%s "$RAW")
 EXPECT=$((W * H * 10))
@@ -110,7 +110,7 @@ print("PASS: frames arrived, centre sharp, corners blurred")
 PY
 
 echo "-- reading back with the engine's own capture path"
-timeout 60 "$ENGINE" --source v4l2 --input "$DEV" --sink none --resolution "$RES" \
+timeout -k 10 60 "$ENGINE" --source v4l2 --input "$DEV" --sink none --resolution "$RES" \
           --frames 20 --stats-every 60 2>&1 | grep -E "REPORT" \
     || fail "engine could not capture its own output"
 
