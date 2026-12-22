@@ -63,6 +63,12 @@
   .btn:hover{text-decoration:none;border-color:#2c3d52}
   .btn.primary{background:linear-gradient(135deg,rgba(78,227,176,.16),rgba(78,168,255,.16));border-color:rgba(78,227,176,.45);color:#eafff7}
 
+  .notice{
+    margin:22px 0 0;padding:14px 16px;border-radius:12px;
+    border:1px solid #3a3320;background:#1b1810;color:#e8ddc4;
+    font-size:14.5px;line-height:1.55;
+  }
+  .notice strong{color:#ffd489;font-weight:600}
   section{padding:44px 0;border-top:1px solid var(--line)}
   h2{font-size:clamp(20px,3vw,26px);letter-spacing:-.01em;margin:0 0 6px}
   .sub{color:var(--muted);margin:0 0 24px;font-size:15px}
@@ -115,6 +121,12 @@
 </header>
 
 <main class="wrap">
+
+  <div class="notice">
+    <strong>Status:</strong> the virtual camera path is not working on current
+    kernels (Linux 7.0 with v4l2loopback 7.0.14) and is being fixed. The
+    compositor and the command-line tool work.
+  </div>
 
   <div class="hero">
     <span class="eyebrow">v0.2.1 · Linux · open source</span>
