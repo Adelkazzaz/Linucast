@@ -57,8 +57,13 @@ jobs:
       # minute job into a one minute job on every run after the first.
       - uses: actions/cache@v4
         with:
-          path: /tmp/v4l2loopback.ko
-          key: v4l2loopback-${{ runner.arch }}-${{ steps.kernel.outputs.release }}
+          # v2: the module version is part of the entry now, because a .ko built
+          # from an older v4l2loopback source was being reused for the same
+          # kernel release after the package moved on.
+          path: |
+            /tmp/v4l2loopback.ko
+            /tmp/v4l2loopback.version
+          key: v4l2loopback-v2-${{ runner.arch }}-${{ steps.kernel.outputs.release }}
 
       - name: kernel module
         # apt on the runner needs a fresh index before the install: with a warm
@@ -70,9 +75,12 @@ jobs:
           {
             set -x
             sudo apt-get update -qq || echo "apt-get update failed; trying the install anyway"
-            if [ -f /tmp/v4l2loopback.ko ]; then
-              echo "using the cached module for $(uname -r)"
+            want="$(dpkg-query -W -f='${Version}' v4l2loopback-dkms 2>/dev/null || echo none)"
+            have="$(cat /tmp/v4l2loopback.version 2>/dev/null || echo none)"
+            if [ -f /tmp/v4l2loopback.ko ] && [ "$want" = "$have" ] && [ "$want" != none ]; then
+              echo "using the cached module for $(uname -r), built from v4l2loopback-dkms $have"
             else
+              echo "rebuilding the module: cache says $have, installed package is $want"
               sudo apt-get install -y "linux-headers-$(uname -r)" || sudo apt-get install -y linux-headers-generic || true
               sudo apt-get install -y v4l2loopback-dkms || true
               sudo modprobe v4l2loopback video_nr=10 card_label=LinucastTest exclusive_caps=1 || true
@@ -80,6 +88,7 @@ jobs:
               if [ -n "$ko" ]; then
                 sudo cp "$ko" /tmp/v4l2loopback.ko
                 sudo chmod 644 /tmp/v4l2loopback.ko
+                dpkg-query -W -f='${Version}' v4l2loopback-dkms > /tmp/v4l2loopback.version 2>/dev/null || echo none > /tmp/v4l2loopback.version
               fi
             fi
             sudo apt-get install -y --no-install-recommends ffmpeg v4l-utils
