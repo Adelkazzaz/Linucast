@@ -110,7 +110,9 @@ jobs:
           set -o pipefail
           # A warning annotation is readable while the job is still running,
           # which is how a hung device test reports which kernel it hung on.
-          echo "::warning::device test on $(uname -r), v4l2loopback $(modinfo -F version v4l2loopback 2>/dev/null || echo 'not loaded')"
+          # The loaded module's own version, not the installed package's: those
+          # two disagreeing is exactly the stale-cache symptom.
+          echo "::warning::device test on $(uname -r), v4l2loopback package $(dpkg-query -W -f='${Version}' v4l2loopback-dkms 2>/dev/null || echo none), loaded module $(cat /sys/module/v4l2loopback/version 2>/dev/null || echo unknown)"
           sudo -E env "PATH=$PATH" ./ci/device-test.sh 2>&1 | tee /tmp/device-test.log
           status=$?
           {
