@@ -8,24 +8,24 @@ Codename: stable
 Architectures: amd64
 Components: main
 Description: Linucast virtual camera packages
-Date: Tue, 22 Dec 2026 18:25:13 +0000
+Date: Tue, 22 Dec 2026 18:32:44 +0000
 MD5Sum:
- ef094f3302878b39ca7ef993dad87d05             1065 main/binary-amd64/Packages
- df01577fc49e543f05ffb2f1863177f5              703 main/binary-amd64/Packages.gz
+ e72ae08df3754bbc748daa7f281ba40b             1065 main/binary-amd64/Packages
+ ced5fcc43eee06863fdc1cf20fbc8213              708 main/binary-amd64/Packages.gz
 SHA256:
- 89f4c71a752c902f219fc8f8969c79d4dd2f6df7cb20650d412634116e283b39             1065 main/binary-amd64/Packages
- cf9c1f0f40ad44c8dcb08c6c974c3bfd6a168e49f6bb1c4ba836810c5ad912be              703 main/binary-amd64/Packages.gz
+ 2787744a379b5827fe7dc6d98dc1f85a3e83c808dbaad7bc0b26a0ac7c68f518             1065 main/binary-amd64/Packages
+ 1d75afa526605d1fce03ac828edaad3e2b3ecfb0cf86b16d1ebb5973c92731a5              708 main/binary-amd64/Packages.gz
 -----BEGIN PGP SIGNATURE-----
 
-iQGzBAEBCgAdFiEEa1tW3xMeD+lcE7DHEq18psuGItwFAmsqwIkACgkQEq18psuG
-ItzKiQwApnO+GUNND7m2SLawg2UqJQjcWZYLqN4hwIsIiZHjm7p8BKxQZUPRmpl5
-otZ8/q8DSKvI/FQccNqp7eKTG5pfECT27pMAL7SUA3QvdSciaK8JVdObiq2vR5zc
-QhUrwuJWTtvVMdzzuWj/OSYyOG/2geC4FiL4YWuH6wNz8sN1szBeoD3nxDDxWD57
-8+dac64FZbt9g7cSzF2bMT60s4jhKHZoaHpQhuf+aA0EOPfpldpQn8G92Fz9PcW9
-owevR1ZcJWeIjPhVwwCVVGG04a2hLwICMrrBxQGqpfKBWymCnzYMiH1EcC4T8WOF
-vI++Jnjpzcyn5C6QEMRyNH8N9/jRujPFkiUIvIBIIy10UpVVgwrjmkR4nIGyd7if
-CDFAjRVTqTnGt2If8dNZvrc6iY2meliKkYard97ZHsm/1AOytgbHxyYWLyhHibOr
-hOtEXo+/e4FfSMNtATUXc3XQoeMgzfMkHufHYOZzgXwdL1Y7Y9N1mpmqQ38BnFv1
-YYuWU+eg
-=cHNk
+iQGzBAEBCgAdFiEEa1tW3xMeD+lcE7DHEq18psuGItwFAmsqwkwACgkQEq18psuG
+ItxMRQwAnwWe8TActitlU8qxB00OGNNeBwZ2r3jojcoD1s9oEvbNmYZLVFBgFUmp
+W/ZW++NhXy0WTKNLTxZzu0vNInaurOZH3Wfpg1P1/o6c6j9x7BCWLv8hOXRz+MJR
+GPYTr02B2DVyc0GO0ha5nwQ1y9yw4KcPLYJQVezTdRxWpQ31JaKzwWQnr3MoriOU
+2eVlM2MUMWdW7ZhZc4QU/XjXNSGHS/dSa9mePnlg8xZ2tGjRQ1pXZLOOWE6auKen
+FAjYVvZ5B0ACZkngFK9HVfNgboovH83XrsZIJWeFlxjuxSzOYwlE+vvgmv/olLHf
+zIo3YRW5hdbPt1K+DLTkWrnxpBgI2YUcnMqp6oxBpEf7yoqV3BocqnauH05dJvNA
+pCT6pSwC3CTjHZ1FxWQwYpHXU8IpOtYsrVUFXAzZeXUlQ+WH8/UsALRocz/53BeP
+rKNbQqaKObzSLAJuuTU0VsbbQOlrPx4Qnm9T5DH6kc3CEM3fiNTBmFBp23Lgv9G9
+aPeqb3wf
+=HYmg
 -----END PGP SIGNATURE-----
