@@ -7,7 +7,7 @@ itself.
 
 ```sh
 cd rust && cargo build --release -p linucast-engine && cd ..
-./dist/debian/build-deb.sh --engine rust/target/release/linucast-engine \
+./packaging/debian/build-deb.sh --engine rust/target/release/linucast-engine \
     --version 0.2.0 --arch amd64 --out dist/out
 ```
 
@@ -44,7 +44,7 @@ either does not work.
 ## 3. The APT repository
 
 ```sh
-./dist/apt/build-repo.sh --debs dist/out --out dist/apt/public --key <key-id>
+./packaging/apt/build-repo.sh --debs dist/out --out dist/apt --key <key-id>
 ```
 
 It produces the standard layout:
