@@ -102,6 +102,52 @@ jobs:
           tail -n 3 /tmp/repo.log
           ls -l dist/apt/dists/stable dist/apt/dists/stable/main/binary-amd64
 
+      - name: release notes from what this run proved
+        # The notes may only state facts this run established. The virtual camera
+        # is exercised by the separate ci workflow, so its result is read from the
+        # check runs for this commit and reported as it stands: verified only
+        # when that job actually passed.
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          device=$(gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/check-runs?per_page=100" \
+            --jq '[.check_runs[] | select(.name == "loopback device test") | .conclusion] | first // "not reported"' \
+            2>/dev/null || echo "not reported")
+          echo "device test for ${{ github.sha }}: $device"
+          {
+            echo "## linucast ${{ steps.v.outputs.version }}"
+            echo
+            echo "Commit \`${{ github.sha }}\`"
+            echo
+            echo "### Proved by this run"
+            echo
+            echo "- the workspace builds in release mode"
+            echo "- every unit test passes (\`cargo test --workspace\`)"
+            echo "- the .deb builds, and this release carries it"
+            echo
+            echo "### Virtual camera"
+            echo
+            case "$device" in
+              success)
+                echo "The device job passed on this commit: the engine ran into a"
+                echo "real v4l2loopback device and the frames were read back by ffmpeg."
+                ;;
+              *)
+                echo "**Not verified for this commit.** The device job reports"
+                echo "\`$device\`, so nothing here should be read as the virtual camera"
+                echo "working. Check the job before trusting that path:"
+                echo "https://github.com/${{ github.repository }}/actions/workflows/ci.yml"
+                ;;
+            esac
+            echo
+            echo "### Not done"
+            echo
+            echo "macOS needs a CoreMediaIO Camera Extension, arm64 builds but has never"
+            echo "run, and the mask source is a synthetic ellipse until a segmentation"
+            echo "runtime is chosen."
+          } > dist/RELEASE-NOTES.md
+          cat dist/RELEASE-NOTES.md
+
       - name: attach the package to the release
         if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
@@ -109,26 +155,7 @@ jobs:
           files: |
             dist/out/*.deb
             dist/out/SHA256SUMS
-          body: |
-            ## linucast ${{ steps.v.outputs.version }}
-
-            One Rust binary. No Python, no OpenCV, no C++ toolchain.
-
-            ```sh
-            sudo apt install ./linucast_${{ steps.v.outputs.version }}_amd64.deb
-            ```
-
-            Or add the APT repository so `apt upgrade` keeps it current; see the
-            README.
-
-            **Verified:** the virtual camera path runs end to end in CI on a real
-            v4l2loopback device. The device job loads the module, runs the engine
-            into `/dev/video10`, reads the frames back with ffmpeg as an
-            independent consumer, and checks that the compositor did its work.
-
-            **Not done:** macOS (needs a CoreMediaIO Camera Extension, signing and
-            a real Mac), arm64 (builds, never run), and the segmentation model
-            (the mask source is a synthetic ellipse until a runtime is chosen).
+          body_path: dist/RELEASE-NOTES.md
 
       - name: publish the apt repository to gh-pages under /apt
         # Publishing is a separate decision from releasing: without the archive
