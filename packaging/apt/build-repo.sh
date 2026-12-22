@@ -43,7 +43,9 @@ for deb in "$DEBS"/*.deb; do
     cp -f "$deb" "$POOL/"
 done
 
-( cd "$OUT" && dpkg-scanpackages --multiversion pool /dev/null > "$BIN/Packages" )
+# the redirect stays outside the subshell: $BIN is built from $OUT, so it
+# would be wrong once we cd into $OUT when $OUT is a relative path
+( cd "$OUT" && dpkg-scanpackages --multiversion pool /dev/null ) > "$BIN/Packages"
 gzip -9nc "$BIN/Packages" > "$BIN/Packages.gz"
 
 DATE=$(date -Ru)
