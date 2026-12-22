@@ -7,10 +7,10 @@ Depends: libc6 (>= 2.28)
 Recommends: v4l2loopback-dkms
 Suggests: v4l-utils
 Filename: pool/main/linucast_0.2.0_amd64.deb
-Size: 1719210
-MD5sum: 2c7465c26accb6dca5e4e9d47b79c42d
-SHA1: 2975243583a345d7e849bc601970eab46ad8d002
-SHA256: e9421cadc074d172c965f6fafa40d894df78b8ed5102dc8898b6565e6d78ec6a
+Size: 1719324
+MD5sum: afa563acfd08d54188f2d7301bf3f51a
+SHA1: 9f454e4f9d4ad3ad4cdc29fd95e51cd38d7bee74
+SHA256: f68349b0124663e9e7d05c298675ca073585ceb545327de640b2e5f6d1028512
 Section: video
 Priority: optional
 Homepage: https://github.com/Adelkazzaz/Linucast
