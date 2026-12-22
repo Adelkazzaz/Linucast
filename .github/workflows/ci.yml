@@ -30,7 +30,9 @@ jobs:
   device:
     name: loopback device test
     runs-on: ubuntu-24.04
-    needs: unit
+    # deliberately independent of the unit job: the device test is the one
+    # result that cannot be reproduced without hardware, so a lint failure must
+    # never hide it
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
