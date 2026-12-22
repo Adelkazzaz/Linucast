@@ -1,0 +1,3 @@
+# Give the virtual camera to the video group so a desktop user can open it
+# without root. Matches the card label the module is loaded with.
+SUBSYSTEM=="video4linux", ATTR{name}=="LinucastCam", GROUP="video", MODE="0660"

@@ -47,7 +47,7 @@ jobs:
 
       - name: build .deb
         run: |
-          ./dist/debian/build-deb.sh \
+          ./packaging/debian/build-deb.sh \
             --engine rust/target/release/linucast-engine \
             --version "${{ steps.v.outputs.version }}" \
             --arch amd64 --out dist/out
@@ -57,9 +57,9 @@ jobs:
         continue-on-error: true
         run: |
           git fetch origin gh-pages --depth 1
-          mkdir -p dist/apt/public/pool/main
+          mkdir -p packaging/apt/pool/main
           git archive origin/gh-pages apt/pool/main 2>/dev/null | tar -x -C /tmp/old || true
-          [ -d /tmp/old/apt/pool/main ] && cp -n /tmp/old/apt/pool/main/*.deb dist/apt/public/pool/main/ || true
+          [ -d /tmp/old/apt/pool/main ] && cp -n /tmp/old/apt/pool/main/*.deb packaging/apt/pool/main/ || true
 
       - name: build and sign the apt repository
         env:
@@ -68,10 +68,10 @@ jobs:
         run: |
           if [ -n "${APT_GPG_PRIVATE_KEY}" ]; then
             printf '%s' "$APT_GPG_PRIVATE_KEY" | gpg --batch --import
-            ./dist/apt/build-repo.sh --debs dist/out --out dist/apt/public --key "${APT_GPG_KEY_ID}"
+            ./packaging/apt/build-repo.sh --debs dist/out --out dist/apt --key "${APT_GPG_KEY_ID}"
           else
             echo "::warning::no APT_GPG_PRIVATE_KEY secret, publishing an unsigned repository"
-            ./dist/apt/build-repo.sh --debs dist/out --out dist/apt/public
+            ./packaging/apt/build-repo.sh --debs dist/out --out dist/apt
           fi
 
       - name: attach the package to the release
@@ -98,6 +98,6 @@ jobs:
         uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: dist/apt/public
+          publish_dir: packaging/apt
           destination_dir: apt
           keep_files: true

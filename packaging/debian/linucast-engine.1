@@ -1,0 +1,80 @@
+.TH LINUCAST-ENGINE 1 "December 2026" "linucast 0.2.0" "User Commands"
+.SH NAME
+linucast-engine \- composite a webcam into a v4l2loopback virtual camera
+.SH SYNOPSIS
+.B linucast-engine
+[\fIOPTIONS\fR]
+.SH DESCRIPTION
+.B linucast-engine
+reads frames from a V4L2 camera, applies background and framing effects, and
+writes the result to a v4l2loopback device, which video conferencing programs
+see as an ordinary camera.
+.PP
+It runs without a camera and without the loopback module: with
+\fB\-\-source test\fR it generates its own pattern, and with \fB\-\-sink none\fR
+it composites without writing anywhere. That is how it is tested in CI.
+.SH OPTIONS
+.TP
+.B \-\-input \fIDEVICE\fR
+Camera device (default /dev/video0).
+.TP
+.B \-\-output \fIDEVICE\fR
+Virtual camera device (default /dev/video10).
+.TP
+.B \-\-resolution \fIWxH\fR
+Output resolution (default 1280x720). Odd dimensions are rounded down.
+.TP
+.B \-\-fps \fIN\fR
+Target frame rate (default 30).
+.TP
+.B \-\-mode \fIblur|remove|replace\fR
+Background effect (default blur).
+.TP
+.B \-\-blur \fIN\fR
+Blur strength, 1 to 64 (default 25).
+.TP
+.B \-\-feather \fIN\fR
+Alpha feather radius in output pixels, 0 disables it (default 9).
+.TP
+.B \-\-threshold \fIN\fR
+Mask threshold, 0 to 255 (default 153).
+.TP
+.B \-\-zoom \fIF\fR
+Crop zoom, 1.0 is the full frame (default 1.0).
+.TP
+.B \-\-background \fIPNG\fR
+Image for \fB\-\-mode replace\fR.
+.TP
+.B \-\-source \fIauto|test|v4l2\fR
+Frame source. \fItest\fR generates a pattern and needs no hardware.
+.TP
+.B \-\-sink \fIauto|v4l2|png|file|none\fR
+Where frames go.
+.TP
+.B \-\-mask \fInone|ellipse|model\fR
+Where the person mask comes from.
+.TP
+.B \-\-frames \fIN\fR
+Stop after N frames; 0 runs until interrupted.
+.TP
+.B \-\-bench \fIN\fR
+Run the compositor over N synthetic frames and print timings.
+.TP
+.B \-\-dump-format
+Print the negotiated capture format and the device's formats, then exit.
+.TP
+.B \-\-help
+Print the full option list.
+.SH EXAMPLES
+.TP
+.B linucast-engine \-\-input /dev/video0 \-\-output /dev/video10 \-\-mode blur
+Run as a virtual camera with a blurred background.
+.TP
+.B linucast-engine \-\-source test \-\-sink none \-\-frames 300 \-\-bench 300
+Measure the compositor with no devices attached.
+.SH EXIT STATUS
+0 on success, 1 on error. Errors name the device and the reason, for example a
+missing module or a missing video group membership.
+.SH SEE ALSO
+.BR v4l2-ctl (1),
+.BR modprobe (8)
