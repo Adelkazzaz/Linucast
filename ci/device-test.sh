@@ -16,7 +16,15 @@ FRAMES="${FRAMES:-120}"
 ENGINE="${ENGINE:-$(cd "$(dirname "$0")/.." && pwd)/rust/target/release/linucast-engine}"
 RES="${RES:-640x480}"
 W="${RES%x*}"; H="${RES#*x}"
-fail() { echo "FAIL: $*" >&2; exit 1; }
+fail() {
+    echo "FAIL: $*" >&2
+    echo "--- context ---"
+    uname -r
+    lsmod | grep -E 'v4l2loopback|vivid' || echo "v4l2loopback not loaded"
+    ls -l /dev/video* 2>&1 | head -5
+    dmesg 2>/dev/null | tail -15 || true
+    exit 1
+}
 
 echo "== device test =="
 echo "engine: $ENGINE"
