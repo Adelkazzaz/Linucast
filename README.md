@@ -1,463 +1,142 @@
-# Linucast - AI Virtual Camera for Linux
+# Linucast
 
-![Linucas## 🚀 Installation](python_core/assets/Linucast-cover.png)
+An AI virtual camera for Linux. Your webcam, with the background blurred,
+removed or replaced, and optional face-tracking auto-framing, published to a
+virtual camera that Zoom, Meet, Teams, Discord and OBS can select.
 
-### Quick One-Line Installation
+One Rust binary. No Python, no OpenCV, no C++ toolchain, no pybind11.
 
-For a complete automated installation, run this single command:
+![Linucast](assets/Linucast-cover.png)
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/Adelkazzaz/Linucast/main/install/install_wrapper.sh | bash
+## Install
+
+Ubuntu and Debian, from the package:
+
+```sh
+sudo apt install ./linucast_0.2.0_amd64.deb
 ```
 
-This will:
+Or from the APT repository, so `apt upgrade` keeps it current:
 
-- Install all required dependencies
-- Set up the virtual camera
-- Build the C++ components
-- Create desktop shortcuts and launcher scripts
-
-### Manual Installation Steps
-
-#### 1. Install Python Dependencies
-
-```bash
-# Install required Python packages
-pip install mediapipe opencv-python numpy
-
-# Optional: for virtual camera support
-pip install pyvirtualcam
+```sh
+curl -fsSL https://adelkazzaz.github.io/Linucast/apt/linucast-archive-keyring.asc \
+  | sudo gpg --dearmor -o /usr/share/keyrings/linucast.gpg
+echo "deb [signed-by=/usr/share/keyrings/linucast.gpg] https://adelkazzaz.github.io/Linucast/apt stable main" \
+  | sudo tee /etc/apt/sources.list.d/linucast.list
+sudo apt update && sudo apt install linucast
 ```
 
-### 2. Set Up Virtual Camera (Optional)
+From source, which needs only cargo:
 
-To use Linucast as a virtual camera for video conferencing:core/assets/linucast-logo.png)
-
-## Overview
-
-Linucast is a Linux virtual camera application that enhances your webcam feed with AI-powered features like face tracking, auto-framing, and background effects. It's designed to be a free, open-source alternative to commercial solutions like NVIDIA Broadcast, optimized specifically for Linux systems.
-
-## ✨ Features
-
-- **Face Tracking & Auto-framing**: Automatically centers and zooms on your face (like Apple Center Stage)
-- **Dynamic Zoom Control**: Adjust zoom level in real-time while tracking is active
-- **Background Effects**:
-  - **Blur**: Apply Gaussian blur to the background
-  - **Remove**: Replace background with black
-  - **Replace**: Use a custom background image
-- **Face Landmarks**: Option to display facial feature points
-- **FPS Control**: Toggle between 30 and 60 fps modes for different performance levels
-- **Virtual Camera Integration**: Output to a virtual camera for use in video conferencing apps
-
-## 🛠️ Requirements
-
-- Linux system (tested on Ubuntu 20.04+)
-- Python 3.10
-- Webcam
-- v4l2loopback (for virtual camera output)
-
-## 📋 Dependencies
-
-- MediaPipe
-- OpenCV
-- NumPy
-- pyvirtualcam (optional, for virtual camera output)
-
-## 🚀 Installation
-
-### Quick One-Line Installation
-
-For a complete automated installation, run this single command:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/Adelkazzaz/Linucast/main/install/install_wrapper.sh | bash
+```sh
+cargo build --release && sudo install -m755 target/release/linucast-engine /usr/local/bin/
 ```
 
-This will:
+## Use
 
-- Install all required dependencies
-- Set up the virtual camera
-- Build the C++ components
-- Create desktop shortcuts and launcher scripts
-
-### Manual Installation
-
-#### 1. Install Python Dependencies
-
-```bash
-# Install required Python packages
-pip install mediapipe opencv-python numpy
-
-# Optional: for virtual camera support
-pip install pyvirtualcam
+```sh
+sudo modprobe v4l2loopback video_nr=10 card_label=LinucastCam exclusive_caps=1
+linucast-engine --input /dev/video0 --output /dev/video10 --mode blur
 ```
 
-### 2. Set Up Virtual Camera (Optional)
+Then pick **LinucastCam** as the camera in your meeting app.
 
-To use Linucast as a virtual camera for video conferencing:
-
-```bash
-# Install v4l2loopback
-sudo apt install v4l2loopback-dkms
-
-# Load the kernel module
-sudo modprobe v4l2loopback devices=1 video_nr=10 card_label="LinucastCam" exclusive_caps=1
+```sh
+linucast-engine --mode replace --background ~/wallpaper.png   # replace the background
+linucast-engine --mode remove                                 # black background
+linucast-engine --zoom 1.8                                    # crop in, tracked with a Kalman filter
+man linucast-engine                                           # every option
 ```
 
-To make the virtual camera persistent across reboots:
+If the camera does not appear in your meeting app, add yourself to the `video`
+group (`sudo usermod -aG video $USER`, then log out and back in) and check that
+`/dev/video10` exists.
 
-```bash
-echo "v4l2loopback" | sudo tee -a /etc/modules
-echo "options v4l2loopback devices=1 video_nr=10 card_label=LinucastCam exclusive_caps=1" | sudo tee -a /etc/modprobe.d/v4l2loopback.conf
-```
-```
+## Try it without a camera or a kernel module
 
-### Post-Installation Fixes
+The engine generates its own test pattern, so the whole pipeline runs anywhere:
 
-If you encounter issues after installation:
-
-#### Fix Duplicate Desktop Icons
-
-If you see multiple Linucast icons in your applications menu:
-
-```bash
-cd Linucast
-./install/fix_desktop_icon.sh
+```sh
+linucast-engine --source test --sink png --png-dir /tmp/frames --frames 30 --mask ellipse
+linucast-engine --bench 300 --resolution 1280x720 --mode blur
 ```
 
-#### Fix App Stopping After Few Minutes
+## Requirements
 
-The latest version includes stability improvements. If the app still stops unexpectedly:
+- Linux with V4L2, x86_64 (arm64 builds but is untested)
+- `v4l2loopback` kernel module for the virtual camera: `v4l2loopback-dkms` on
+  Debian and Ubuntu, `akmod-v4l2loopback` from RPM Fusion on Fedora
+- glibc 2.28 or newer
 
-1. Update to the latest version:
-   ```bash
-   cd Linucast
-   git pull origin main
-   ./install/build_cpp.sh
-   ```
+## Status
 
-2. Check system resources and camera availability
+Working and verified:
 
-3. See [MAINTENANCE.md](docs/MAINTENANCE.md) for detailed troubleshooting
+- V4L2 capture with format negotiation (YUYV, NV12, RGB24, BGR24, GREY)
+- the compositor: subpixel crop and zoom, feathered alpha, temporal mask
+  smoothing, blur, remove, replace
+- the virtual camera path, end to end: the CI device job loads
+  `v4l2loopback`, runs the engine into `/dev/video10`, reads the frames back
+  with ffmpeg as an independent consumer, and checks that the centre of the
+  frame is sharp while the corners are blurred
+- 77 unit tests, including the V4L2 struct layouts and ioctl numbers checked
+  against the kernel headers
 
-### Uninstallation
+Not done yet, and not claimed:
 
-To completely remove Linucast:
+- **macOS**. A virtual camera there means a CoreMediaIO Camera Extension, which
+  is different code, needs signing and notarisation, and needs a real Mac to
+  test. Separate phase, after Linux.
+- **arm64**. It builds; it has never run.
+- **the model**. The mask source today is `none` or a synthetic ellipse.
+  `crates/linucast-infer` holds the letterbox, normalisation and
+  logits-to-mask code with tests, and the runtime choice is open; see
+  [docs/inference.md](docs/inference.md).
+- **Fedora and Arch packages**. Only the `.deb` and the APT repository exist.
 
-```bash
-cd Linucast
-./install/uninstall.sh
+Performance, release build on one shared vCPU: 720p blur 14.4 ms, 720p remove
+7.1 ms, 640x480 blur 4.7 ms. The compositor is parallelised with rayon, so a
+normal multi-core machine should be faster than that.
+
+## Layout
+
+```
+Cargo.toml             workspace
+crates/linucast-core   device-free: pixels, masks, compositor, tracker, pacing
+crates/linucast-v4l2   V4L2 capture and v4l2loopback output
+crates/linucast-infer  model plumbing: letterbox, normalise, logits to mask
+crates/linucast-engine the binary
+ci/device-test.sh      end-to-end loopback test, run by CI on PRs and tags
+packaging/debian       .deb
+packaging/apt          signed APT repository builder
+docs/                  inference and distribution notes
 ```
 
-## 🎮 Usage
+## Development
 
-### Basic Usage
-
-```bash
-python linucast_simple.py
+```sh
+cargo test --workspace          # 77 tests, no devices needed
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets
+cargo run -p linucast-engine -- --source test --sink png --png-dir /tmp/frames --frames 10
 ```
 
-### With Face Tracking Enabled
+CI runs the fast job (format, clippy, tests) on every push, and the loopback
+device job on pull requests and tags, because that one has to install a kernel
+module.
 
-```bash
-python linucast_simple.py --face-tracking
+## The old implementation
+
+Everything before the Rust rewrite, the Python app with the C++ core, is
+preserved at the tag
+[`legacy-v1.1`](https://github.com/Adelkazzaz/Linucast/tree/legacy-v1.1):
+
+```sh
+git checkout legacy-v1.1
 ```
 
-### With High-Performance Settings
+It is not built, tested or packaged any more.
 
-```bash
-python linucast_simple.py --face-tracking --landmarks --mode blur --fps 60
-```
+## Licence
 
-### With Virtual Camera Output
-
-```bash
-python linucast_simple.py --face-tracking --virtual-cam
-```
-
-### Full Features Example
-
-```bash
-python linucast_simple.py --face-tracking --landmarks --mode blur --virtual-cam --fps 60 --zoom-ratio 1.5
-```
-
-## ⌨️ Keyboard Controls
-
-| Key      | Action                                     |
-|----------|-------------------------------------------|
-| C        | Switch camera                             |
-| B        | Blur background mode                      |
-| R        | Remove background mode                    |
-| I        | Image background mode                     |
-| L        | Toggle face landmarks display             |
-| T        | Toggle face tracking auto-frame           |
-| +/-      | Increase/decrease zoom (tracking mode)    |
-| F        | Toggle between 30fps and 60fps modes      |
-| Q or ESC | Quit                                      |
-
-## 🔧 Command-Line Options
-
-| Option               | Description                                    | Default   |
-|----------------------|------------------------------------------------|-----------|
-| --camera CAMERA      | Camera index                                   | 1         |
-| --blur BLUR          | Blur strength                                  | 55        |
-| --threshold THRESHOLD| Segmentation threshold (0.0-1.0)               | 0.6       |
-| --landmarks          | Show face landmarks                            | False     |
-| --resolution RES     | Output resolution (e.g., 640x480)              | 640x480   |
-| --virtual-cam        | Output to virtual camera                       | False     |
-| --virtual-device DEV | Virtual camera device                          | /dev/video10 |
-| --bg-image IMAGE     | Background image for replacement mode          | None      |
-| --mode MODE          | Background mode (blur, remove, replace)        | blur      |
-| --face-tracking      | Enable face tracking and auto-framing          | False     |
-| --zoom-ratio RATIO   | Zoom ratio for face tracking                   | 1.8       |
-| --smoothing FACTOR   | Smoothing factor for tracking (0.05-0.5)       | 0.2       |
-| --fps FPS            | Target FPS (30 or 60)                          | 30        |
-
-## 🔍 Troubleshooting
-
-### Face Tracking Issues
-
-- If tracking is jittery, try decreasing the smoothing factor
-- If tracking is too slow, try increasing the smoothing factor
-- If the face appears cut off, try decreasing the zoom ratio
-- If face tracking is lost during fast movements, the app now has improved recovery mechanisms
-
-### Performance Issues
-
-- Try a lower resolution: `--resolution 640x360`
-- Disable face landmarks if not needed
-- The app includes adaptive frame skipping to maintain responsiveness when the CPU is heavily loaded
-- For best FPS, ensure your system has sufficient resources (CPU, GPU)
-
-### FPS Counter Shows Lower Than Expected
-
-- The FPS counter shows the actual processing framerate, which might be lower than the target due to:
-  - Complex processing operations (face detection, background segmentation)
-  - System load from other applications
-  - Camera hardware limitations
-- The app adaptively manages processing to maintain smooth video even when the full target FPS can't be reached
-
-## How Face Tracking Works
-
-The face tracking feature implements a "virtual pan-tilt-zoom" effect:
-
-1. **Detect Face**: Uses MediaPipe Face Mesh to detect facial landmarks
-2. **Calculate Center**: Finds the midpoint between the eyes
-3. **Smart Tracking**: Adaptively adjusts tracking speed based on movement and FPS
-4. **Face Recovery**: Maintains last known position when face detection is temporarily lost
-5. **Smooth Movement**: Applies an Exponential Moving Average (EMA) filter with adaptive smoothing
-6. **Crop and Zoom**: Creates a zoomed view centered on the face (with adjustable zoom level)
-7. **Resize to Output**: Scales the cropped region back to full size
-8. **Dynamic FPS Control**: Adjusts the processing rate between standard (30fps) and high (60fps) modes
-9. **Adaptive Performance**: Balances image quality and responsiveness based on system capabilities
-
-## 📝 Project Status
-
-This project is fully functional and ready for use. Future updates may include:
-- GUI interface for easier control
-- More background effects
-- Multi-face tracking
-- Performance optimizations
-
-## 📄 License
-
-This project is licensed under the Apache License 2.0.
-
-```bash
-cd python_core
-poetry run linucast
-```
-
-### Headless Mode
-
-```bash
-cd python_core
-poetry run linucast --nogui --input /dev/video0 --output /dev/video10
-```
-
-### Command Line Options
-
-```bash
-linucast [OPTIONS]
-
-Options:
-  --config FILE        Configuration file path
-  --nogui             Run without GUI (headless mode)
-  --input DEVICE      Input camera device (default: /dev/video0)
-  --output DEVICE     Output virtual device (default: /dev/video10)
-  --gpu N             GPU device index (default: 0)
-  --debug             Enable debug logging
-  --help              Show help message
-```
-
-## ⚙️ Configuration
-
-Linucast uses a YAML configuration file. See `python_core/config.yaml` for all options:
-
-```yaml
-camera:
-  device: /dev/video1
-  resolution: [1280, 720]
-  fps: 30
-
-background:
-  mode: blur  # Options: blur, replace, none
-  replacement_image: ""
-  blur_strength: 51
-
-face_tracking:
-  smoothing: true
-  lock_identity: true
-  min_similarity: 0.65
-  max_faces: 5
-
-output:
-  virtual_device: /dev/video10
-  resolution: [1280, 720]
-  fps: 30
-
-ai:
-  device: auto
-  face_detection:
-    model: mediapipe
-    confidence_threshold: 0.5
-  background_segmentation:
-    model: mediapipe
-    model_path: ""
-  face_recognition:
-    model: mediapipe 
-    model_path: ""
-
-performance:
-  num_threads: 4
-  batch_size: 1
-  optimize_memory: true
-
-logging:
-  level: INFO
-  file: "logs/linucast.log"
-  console: true
-```
-
-
-## 🎯 Usage in Video Conferencing
-
-1. **Start Linucast:**
-
-```bash
-   cd python_core
-   poetry run linucast
-   ```
-
-2. **Configure your settings** in the GUI:
-   - Select background mode (blur/replace/none)
-   - Adjust face detection sensitivity
-   - Choose background image (if using replace mode)
-
-3. **In your video conferencing app** (Zoom, Teams, Discord, etc.):
-   - Select "Linucast" as your camera device
-   - Enjoy AI-enhanced video!
-
-## 🧪 Development
-
-### Building Components
-
-**C++ Backend:**
-
-```bash
-cd cpp_core
-mkdir build && cd build
-cmake .. -DCMAKE_BUILD_TYPE=Debug
-make -j$(nproc)
-```
-
-**Python Package:**
-
-```bash
-cd python_core
-poetry install --with dev
-poetry run pytest tests/
-```
-
-### Adding New Models
-
-1. Export your model to ONNX format
-2. Place in `models/` directory
-3. Update configuration in `config.yaml`
-4. Modify the appropriate AI component in `python_core/linucast/ai/`
-
-## 🤝 Contributing
-
-We welcome contributions! Please see our [Contributing Guide](docs/CONTRIBUTING.md) for details.
-
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Add tests
-5. Submit a pull request
-
-## 📋 Requirements
-
-### System Requirements
-
-- **OS:** Ubuntu 20.04+ (other Linux distributions may work)
-- **RAM:** 4GB minimum, 8GB recommended
-- **CPU:** Multi-core processor (4+ cores recommended)
-- **GPU:** Optional but recommended for best performance
-  - NVIDIA GPU with CUDA 11.0+
-  - AMD GPU with ROCm support
-  - Intel GPU with OpenVINO
-
-### Performance Targets
-
-- **GPU systems:** ≥30 FPS at 720p
-- **CPU-only systems:** ≥15 FPS at 720p (with fallback models)
-- **Latency:** ≤50ms end-to-end processing time
-
-## 🔧 Troubleshooting
-
-For detailed troubleshooting information, please see our [Troubleshooting Guide](docs/TROUBLESHOOTING.md).
-
-### Common Issues
-
-- **Virtual camera not detected** - Check v4l2loopback setup
-- **Performance issues** - Adjust resolution, processing options
-- **Face tracking problems** - Tune sensitivity and smoothing parameters
-- **Python module errors** - Rebuild components or check dependencies
-
-### Debug Mode
-
-Enable detailed logging:
-
-```bash
-poetry run linucast --debug
-```
-
-Check log files in `logs/linucast.log`.
-
-## � License Information
-
-This project is licensed under the Apache License 2.0 - see the [LICENSE](LICENSE) file for details.
-
-## 🙏 Acknowledgments
-
-- [MediaPipe](https://github.com/google/mediapipe) - Face detection and segmentation
-- [MODNet](https://github.com/ZHKKKe/MODNet) - Background matting
-- [InsightFace](https://github.com/deepinsight/insightface) - Face recognition
-- [OpenCV](https://opencv.org/) - Computer vision library
-- [v4l2loopback](https://github.com/umlaeute/v4l2loopback) - Virtual camera driver
-
-## 🔗 Links & Documentation
-
-- [Documentation Home](docs/README.md)
-- [Installation Guide](docs/INSTALLATION.md)
-- [Usage Guide](docs/USAGE.md)
-- [Troubleshooting Guide](docs/TROUBLESHOOTING.md)
-- [Contributing Guide](docs/CONTRIBUTING.md)
-- [Issue Tracker](https://github.com/Adelkazzaz/Linucast/issues)
-- [Discussions](https://github.com/Adelkazzaz/Linucast/discussions)
-- [Releases](https://github.com/Adelkazzaz/Linucast/releases)
-
----
-
-**Linucast** - Bringing professional AI camera effects to Linux! 🎥✨
+Apache-2.0. See [LICENSE](LICENSE).

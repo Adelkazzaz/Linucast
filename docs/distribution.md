@@ -6,8 +6,8 @@ itself.
 ## 1. Build the package
 
 ```sh
-cd rust && cargo build --release -p linucast-engine && cd ..
-./packaging/debian/build-deb.sh --engine rust/target/release/linucast-engine \
+cargo build --release -p linucast-engine
+./packaging/debian/build-deb.sh --engine target/release/linucast-engine \
     --version 0.2.0 --arch amd64 --out dist/out
 ```
 

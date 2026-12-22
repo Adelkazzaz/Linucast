@@ -48,7 +48,7 @@ jobs:
       - name: build .deb
         run: |
           ./packaging/debian/build-deb.sh \
-            --engine rust/target/release/linucast-engine \
+            --engine target/release/linucast-engine \
             --version "${{ steps.v.outputs.version }}" \
             --arch amd64 --out dist/out
           cd dist/out && sha256sum ./*.deb > SHA256SUMS && cat SHA256SUMS
@@ -84,14 +84,23 @@ jobs:
           body: |
             ## linucast ${{ steps.v.outputs.version }}
 
-            Single binary, no Python, no OpenCV. Install with `sudo apt install ./linucast_${{ steps.v.outputs.version }}_amd64.deb`
-            or add the APT repository (see the README).
+            One Rust binary. No Python, no OpenCV, no C++ toolchain.
 
-            **Known limitation:** the virtual camera path has not been verified on
-            real hardware yet. The engine, the compositor and the package are
-            tested; the v4l2loopback handshake is exercised by the CI device job
-            and that job has to pass before this claim can be made. Until then,
-            treat the camera output as untested.
+            ```sh
+            sudo apt install ./linucast_${{ steps.v.outputs.version }}_amd64.deb
+            ```
+
+            Or add the APT repository so `apt upgrade` keeps it current; see the
+            README.
+
+            **Verified:** the virtual camera path runs end to end in CI on a real
+            v4l2loopback device. The device job loads the module, runs the engine
+            into `/dev/video10`, reads the frames back with ffmpeg as an
+            independent consumer, and checks that the compositor did its work.
+
+            **Not done:** macOS (needs a CoreMediaIO Camera Extension, signing and
+            a real Mac), arm64 (builds, never run), and the segmentation model
+            (the mask source is a synthetic ellipse until a runtime is chosen).
 
       - name: publish the apt repository to gh-pages under /apt
         if: github.ref_type == 'tag'

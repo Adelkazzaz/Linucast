@@ -1,7 +1,7 @@
 #!/bin/sh
 # Build a .deb from an already-built engine binary.
 #
-#   packaging/debian/build-deb.sh --engine rust/target/release/linucast-engine \
+#   packaging/debian/build-deb.sh --engine target/release/linucast-engine \
 #                            --version 0.2.0 --arch amd64 --out dist/out
 #
 # Needs dpkg-deb (Debian/Ubuntu). Produces linucast_<version>_<arch>.deb.
@@ -36,8 +36,8 @@ install -Dm0644 "$HERE/linucast-engine.1" "$STAGE/usr/share/man/man1/linucast-en
 gzip -9n "$STAGE/usr/share/man/man1/linucast-engine.1"
 install -Dm0644 "$HERE/linucast.desktop" "$STAGE/usr/share/applications/linucast.desktop"
 install -Dm0644 "$HERE/60-linucast.rules" "$STAGE/usr/lib/udev/rules.d/60-linucast.rules"
-if [ -f "$ROOT/python_core/assets/linucast-logo.png" ]; then
-    install -Dm0644 "$ROOT/python_core/assets/linucast-logo.png" \
+if [ -f "$ROOT/assets/linucast-logo.png" ]; then
+    install -Dm0644 "$ROOT/assets/linucast-logo.png" \
         "$STAGE/usr/share/icons/hicolor/256x256/apps/linucast.png"
 fi
 install -Dm0644 "$ROOT/README.md" "$STAGE/usr/share/doc/linucast/README.md"
