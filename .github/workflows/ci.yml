@@ -105,11 +105,11 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           exit $status
 
-      - name: publish failure annotations
+      - name: failure diagnostics
         if: failure()
         # Annotations are readable through the public check-runs API without a
-        # token, which is the only way to see a failed step's output from
-        # outside an authenticated session.
+        # token, but GitHub shows at most ten per step, so this emits the lines
+        # that explain a device failure rather than tailing whole logs.
         run: |
           emit() {
             while IFS= read -r line; do
@@ -118,6 +118,8 @@ jobs:
               echo "::error::$1 $line"
             done
           }
-          tail -40 /tmp/device-test.log 2>/dev/null | emit "device-test:"
-          tail -20 /tmp/linucast-engine.log 2>/dev/null | emit "engine:"
-          tail -30 /tmp/kernel.log 2>/dev/null | emit "kernel:"
+          if [ -s /tmp/diag.txt ]; then
+            head -10 /tmp/diag.txt | emit "diag:"
+          else
+            echo "::error::no /tmp/diag.txt: the device test did not reach its fail path"
+          fi

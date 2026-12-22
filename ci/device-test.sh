@@ -18,6 +18,17 @@ RES="${RES:-640x480}"
 W="${RES%x*}"; H="${RES#*x}"
 fail() {
     echo "FAIL: $*" >&2
+    # One compact block, written while the engine may still hold the device, so
+    # the CI annotation step can quote it within its ten-line budget.
+    {
+        echo "FAIL: $*"
+        echo "kernel: $(uname -r)"
+        lsmod | grep -E '^v4l2loopback' || echo "v4l2loopback not loaded"
+        ls -l "$DEV" 2>&1 | head -1
+        v4l2-ctl -d "$DEV" --info 2>&1 | tr -s ' \n' ' ' | cut -c1-200
+        echo
+        echo "engine log: $(head -4 /tmp/linucast-engine.log 2>/dev/null | tr '\n' ' ')"
+    } > /tmp/diag.txt 2>&1
     echo "--- context ---"
     uname -r
     lsmod | grep -E 'v4l2loopback|vivid' || echo "v4l2loopback not loaded"
