@@ -535,6 +535,7 @@ pub struct V4l2Output {
     path: String,
     pub written: u64,
     pub drops: u64,
+    traced: bool,
 }
 
 impl V4l2Output {
@@ -572,6 +573,13 @@ impl V4l2Output {
         }
         stream(fd, V4L2_BUF_TYPE_VIDEO_OUTPUT, true)
             .map_err(|e| Error::io("VIDIOC_STREAMON (output)", e))?;
+        log::info!(
+            "output: primed {} buffers on {path} ({}x{} {})",
+            bufs.len(),
+            fmt.width,
+            fmt.height,
+            fmt.format.name()
+        );
         Ok(Self {
             fd,
             fmt,
@@ -580,6 +588,7 @@ impl V4l2Output {
             path: path.to_string(),
             written: 0,
             drops: 0,
+            traced: false,
         })
     }
 
@@ -613,6 +622,15 @@ impl V4l2Output {
                 match dqbuf(self.fd, V4L2_BUF_TYPE_VIDEO_OUTPUT) {
                     Ok(b) => break b,
                     Err(e) if is_no_output_buffer(&e) => {
+                        if !self.traced {
+                            self.traced = true;
+                            log::info!(
+                                "output: no writable buffer yet ({}), {} written, {} dropped so far",
+                                e,
+                                self.written,
+                                self.drops
+                            );
+                        }
                         if Instant::now() >= deadline {
                             self.drops += 1;
                             return Ok(WriteOutcome::Dropped);

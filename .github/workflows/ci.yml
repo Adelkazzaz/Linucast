@@ -33,9 +33,13 @@ jobs:
     # The module has to be compiled against the runner's kernel, which costs
     # minutes, so this job runs where it matters: pull requests, tags and by
     # hand. Ordinary pushes get the fast job above.
+    # TEMPORARY: main is included while the virtual camera path is being
+    # diagnosed, so a plain push exercises the device. Drop the main clause
+    # once it is green again.
     if: >-
       github.event_name == 'pull_request' ||
       github.event_name == 'workflow_dispatch' ||
+      github.ref == 'refs/heads/main' ||
       startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-24.04
     steps:

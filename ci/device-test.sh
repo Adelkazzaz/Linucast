@@ -27,7 +27,7 @@ fail() {
         ls -l "$DEV" 2>&1 | head -1
         v4l2-ctl -d "$DEV" --info 2>&1 | tr -s ' \n' ' ' | cut -c1-200
         echo
-        echo "engine log: $(head -4 /tmp/linucast-engine.log 2>/dev/null | tr '\n' ' ')"
+        echo "engine log: $(grep -E 'output:|writing|ERROR' /tmp/linucast-engine.log 2>/dev/null | head -4 | tr '\n' ' ')"
     } > /tmp/diag.txt 2>&1
     echo "--- context ---"
     uname -r
