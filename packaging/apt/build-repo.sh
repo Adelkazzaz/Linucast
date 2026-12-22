@@ -71,8 +71,14 @@ RELEASE="$OUT/dists/$SUITE/Release"
 
 if [ -n "$KEY" ]; then
     command -v gpg >/dev/null || { echo "gpg not found" >&2; exit 2; }
-    gpg --batch --yes --local-user "$KEY" --detach-sign --armor -o "$RELEASE.gpg" "$RELEASE"
-    gpg --batch --yes --local-user "$KEY" --clearsign -o "$OUT/dists/$SUITE/InRelease" "$RELEASE"
+    # --batch plus loopback pinentry: never wait for a prompt on CI. A key that
+    # does have a passphrase reads it from APT_GPG_PASSPHRASE.
+    set -- --batch --yes --pinentry-mode loopback
+    if [ -n "${APT_GPG_PASSPHRASE:-}" ]; then
+        set -- "$@" --passphrase "$APT_GPG_PASSPHRASE"
+    fi
+    gpg "$@" --local-user "$KEY" --detach-sign --armor -o "$RELEASE.gpg" "$RELEASE"
+    gpg "$@" --local-user "$KEY" --clearsign -o "$OUT/dists/$SUITE/InRelease" "$RELEASE"
     gpg --armor --export "$KEY" > "$OUT/linucast-archive-keyring.asc"
     echo "signed with $KEY"
 else

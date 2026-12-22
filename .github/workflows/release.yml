@@ -65,10 +65,42 @@ jobs:
         env:
           APT_GPG_PRIVATE_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
           APT_GPG_KEY_ID: ${{ vars.APT_GPG_KEY_ID }}
+          APT_GPG_PASSPHRASE: ${{ secrets.APT_GPG_PASSPHRASE }}
         run: |
-          sudo apt-get install -y dpkg-dev >/dev/null
-          printf '%s' "$APT_GPG_PRIVATE_KEY" | gpg --batch --import
-          ./packaging/apt/build-repo.sh --debs dist/out --out dist/apt --key "${APT_GPG_KEY_ID}"
+          set -uo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+
+          echo "expected key id: ${APT_GPG_KEY_ID:-<unset>}"
+          if [ -z "${APT_GPG_PRIVATE_KEY:-}" ]; then
+            fail "APT_GPG_PRIVATE_KEY is empty: the secret is missing, or it did not paste as a complete armored block"
+          fi
+
+          sudo apt-get install -y dpkg-dev >/dev/null 2>&1 \
+            || { sudo apt-get update -qq && sudo apt-get install -y dpkg-dev >/dev/null; } \
+            || fail "could not install dpkg-dev"
+
+          export GNUPGHOME="$(mktemp -d)"
+          chmod 700 "$GNUPGHOME"
+          if ! printf '%s\n' "$APT_GPG_PRIVATE_KEY" | gpg --batch --import >/tmp/import.log 2>&1; then
+            sed -n '1,10p' /tmp/import.log | sed 's/^/::error::import: /'
+            fail "gpg rejected APT_GPG_PRIVATE_KEY on import"
+          fi
+
+          KEY=$(gpg --list-secret-keys --with-colons | awk -F: '/^sec:/{print $5; exit}')
+          [ -n "$KEY" ] || fail "the key imported but there is no secret key in the keyring"
+          echo "imported secret key: $KEY"
+          gpg --list-secret-keys --keyid-format=long | sed -n '1,6p'
+          if [ -n "${APT_GPG_KEY_ID:-}" ] && [ "$KEY" != "$APT_GPG_KEY_ID" ]; then
+            echo "::warning::APT_GPG_KEY_ID=${APT_GPG_KEY_ID} but the imported key is $KEY; signing with the imported key"
+          fi
+
+          if ! ./packaging/apt/build-repo.sh --debs dist/out --out dist/apt --key "$KEY" >/tmp/repo.log 2>&1; then
+            sed -n '1,40p' /tmp/repo.log
+            tail -n 6 /tmp/repo.log | sed 's/^/::error::repo: /'
+            fail "building or signing the apt repository failed"
+          fi
+          tail -n 3 /tmp/repo.log
+          ls -l dist/apt/dists/stable dist/apt/dists/stable/main/binary-amd64
 
       - name: attach the package to the release
         if: github.ref_type == 'tag'
