@@ -57,33 +57,40 @@ jobs:
           key: v4l2loopback-${{ runner.arch }}-${{ steps.kernel.outputs.release }}
 
       - name: kernel module
+        # apt on the runner needs a fresh index before the install: with a warm
+        # module cache the step used to skip the update entirely and then fail
+        # in apt-get with exit 100. Output is teed so the annotation step can
+        # quote it without an authenticated log read.
         run: |
-          set -x
-          if [ -f /tmp/v4l2loopback.ko ]; then
-            echo "using the cached module for $(uname -r)"
-          else
-            sudo apt-get update -qq
-            sudo apt-get install -y "linux-headers-$(uname -r)" || sudo apt-get install -y linux-headers-generic || true
-            sudo apt-get install -y v4l2loopback-dkms || true
-            sudo modprobe v4l2loopback video_nr=10 card_label=LinucastTest exclusive_caps=1 || true
-            ko=$(sudo find "/lib/modules/$(uname -r)" -name 'v4l2loopback.ko*' | head -1)
-            if [ -n "$ko" ]; then
-              sudo cp "$ko" /tmp/v4l2loopback.ko
-              sudo chmod 644 /tmp/v4l2loopback.ko
-            fi
-          fi
-          sudo apt-get install -y --no-install-recommends ffmpeg v4l-utils >/dev/null
-          if [ -f /tmp/v4l2loopback.ko ]; then
-            sudo insmod /tmp/v4l2loopback.ko video_nr=10 card_label=LinucastTest exclusive_caps=1 || true
-          fi
+          set -o pipefail
           {
-            echo "### kernel"
-            echo '```'
-            uname -r
-            lsmod | grep -E 'v4l2loopback' || echo "v4l2loopback not loaded"
-            ls -l /dev/video* 2>&1 || true
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+            set -x
+            sudo apt-get update -qq || echo "apt-get update failed; trying the install anyway"
+            if [ -f /tmp/v4l2loopback.ko ]; then
+              echo "using the cached module for $(uname -r)"
+            else
+              sudo apt-get install -y "linux-headers-$(uname -r)" || sudo apt-get install -y linux-headers-generic || true
+              sudo apt-get install -y v4l2loopback-dkms || true
+              sudo modprobe v4l2loopback video_nr=10 card_label=LinucastTest exclusive_caps=1 || true
+              ko=$(sudo find "/lib/modules/$(uname -r)" -name 'v4l2loopback.ko*' | head -1)
+              if [ -n "$ko" ]; then
+                sudo cp "$ko" /tmp/v4l2loopback.ko
+                sudo chmod 644 /tmp/v4l2loopback.ko
+              fi
+            fi
+            sudo apt-get install -y --no-install-recommends ffmpeg v4l-utils
+            if [ -f /tmp/v4l2loopback.ko ]; then
+              sudo insmod /tmp/v4l2loopback.ko video_nr=10 card_label=LinucastTest exclusive_caps=1 || true
+            fi
+            {
+              echo "### kernel"
+              echo '```'
+              uname -r
+              lsmod | grep -E 'v4l2loopback' || echo "v4l2loopback not loaded"
+              ls -l /dev/video* 2>&1 || true
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          } 2>&1 | tee /tmp/kernel.log
 
       - name: device test
         run: |
@@ -113,3 +120,4 @@ jobs:
           }
           tail -40 /tmp/device-test.log 2>/dev/null | emit "device-test:"
           tail -20 /tmp/linucast-engine.log 2>/dev/null | emit "engine:"
+          tail -30 /tmp/kernel.log 2>/dev/null | emit "kernel:"
