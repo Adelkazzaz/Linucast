@@ -8,4 +8,5 @@ repository.workspace = true
 
 [dependencies]
 thiserror.workspace = true
+rayon.workspace = true
 log.workspace = true

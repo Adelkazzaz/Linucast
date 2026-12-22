@@ -5,6 +5,8 @@
 
 use std::time::Instant;
 
+use rayon::prelude::*;
+
 use crate::color::RgbImage;
 use crate::mask::{feather, threshold, Mask, TemporalSmoother};
 use crate::tracker::{crop_rect, CropTracker, RectF};
@@ -48,6 +50,9 @@ pub struct CompositorConfig {
     pub temporal_alpha: f32,
     /// 1.0 is the full frame, 2.0 is a 2x crop.
     pub zoom: f32,
+    /// Build the alpha at 1/alpha_scale resolution and upsample it once.
+    /// 2 halves the mask work with no visible difference; 1 disables it.
+    pub alpha_scale: u32,
 }
 
 impl Default for CompositorConfig {
@@ -59,6 +64,7 @@ impl Default for CompositorConfig {
             threshold: 153,
             temporal_alpha: 0.35,
             zoom: 1.0,
+            alpha_scale: 2,
         }
     }
 }
@@ -185,21 +191,27 @@ impl Compositor {
         };
         let sx = mask.width as f32 / frame.width.max(1) as f32;
         let sy = mask.height as f32 / frame.height.max(1) as f32;
-        let sampled = mask.sample_region(
-            rect.x * sx,
-            rect.y * sy,
-            rect.w * sx,
-            rect.h * sy,
-            self.out_w,
-            self.out_h,
-        );
+        // Work the alpha at a reduced resolution: it is smooth by nature, so a
+        // bilinear upsample at the end is invisible and the threshold, the
+        // feather and the temporal blend all cost 1/scale^2 of what they did.
+        let scale = self.cfg.alpha_scale.max(1);
+        let aw = (self.out_w / scale).max(8) & !1;
+        let ah = (self.out_h / scale).max(8) & !1;
+        let sampled =
+            mask.sample_region(rect.x * sx, rect.y * sy, rect.w * sx, rect.h * sy, aw, ah);
         let hard = threshold(&sampled, self.cfg.threshold);
         let soft = if self.cfg.feather_radius > 0 {
-            feather(&hard, self.cfg.feather_radius)
+            feather(&hard, (self.cfg.feather_radius / scale).max(1))
         } else {
             hard
         };
-        self.alpha = self.smoother.blend(&soft).clone();
+        let smoothed = self.smoother.blend(&soft).clone();
+        if scale == 1 {
+            self.alpha = smoothed;
+        } else {
+            self.alpha =
+                smoothed.sample_region(0.0, 0.0, aw as f32, ah as f32, self.out_w, self.out_h);
+        }
         let t3 = Instant::now();
         self.timing.mask_us = t3.duration_since(t2).as_micros() as u64;
 
@@ -230,20 +242,30 @@ impl Compositor {
         let t5 = Instant::now();
         self.timing.effect_us = t5.duration_since(t4).as_micros() as u64;
 
-        // 4. blend
-        for (i, a) in self.alpha.data.iter().enumerate() {
-            let a = *a as u32;
-            if a == 255 {
-                continue;
-            }
-            let inv = 255 - a;
-            let base = i * 3;
-            for c in 0..3 {
-                let fg = self.work.data[base + c] as u32;
-                let bg = self.effect[base + c] as u32;
-                self.work.data[base + c] = ((fg * a + bg * inv + 127) / 255) as u8;
-            }
-        }
+        // 4. blend, one row per worker
+        let ow = self.out_w as usize;
+        let row_bytes = ow * 3;
+        self.work
+            .data
+            .par_chunks_mut(row_bytes)
+            .enumerate()
+            .for_each(|(y, row)| {
+                let alpha_row = &self.alpha.data[y * ow..(y + 1) * ow];
+                let effect_row = &self.effect[y * row_bytes..(y + 1) * row_bytes];
+                for (x, a) in alpha_row.iter().enumerate() {
+                    let a = *a as u32;
+                    if a == 255 {
+                        continue;
+                    }
+                    let inv = 255 - a;
+                    let base = x * 3;
+                    for c in 0..3 {
+                        let fg = row[base + c] as u32;
+                        let bg = effect_row[base + c] as u32;
+                        row[base + c] = ((fg * a + bg * inv + 127) / 255) as u8;
+                    }
+                }
+            });
         self.timing.blend_us = t5.elapsed().as_micros() as u64;
         &self.work
     }
@@ -324,7 +346,8 @@ fn box_blur(buf: &mut [u8], w: usize, h: usize, c: usize, r: usize) {
                 tmp[(y * w + x) * c + ch] = (sum / win) as u8;
                 let out_i = cl(x as isize - r as isize, w);
                 let in_i = cl(x as isize + r as isize + 1, w);
-                sum = sum + buf[(y * w + in_i) * c + ch] as u32 - buf[(y * w + out_i) * c + ch] as u32;
+                sum = sum + buf[(y * w + in_i) * c + ch] as u32
+                    - buf[(y * w + out_i) * c + ch] as u32;
             }
         }
     }
@@ -339,7 +362,8 @@ fn box_blur(buf: &mut [u8], w: usize, h: usize, c: usize, r: usize) {
                 buf[(y * w + x) * c + ch] = (sum / win) as u8;
                 let out_i = cl(y as isize - r as isize, h);
                 let in_i = cl(y as isize + r as isize + 1, h);
-                sum = sum + tmp[(in_i * w + x) * c + ch] as u32 - tmp[(out_i * w + x) * c + ch] as u32;
+                sum = sum + tmp[(in_i * w + x) * c + ch] as u32
+                    - tmp[(out_i * w + x) * c + ch] as u32;
             }
         }
     }
@@ -496,7 +520,10 @@ mod tests {
         let mask = Mask::filled(16, 8, 0);
         let out = c.process(&frame, Some(&mask), None, 1.0 / 30.0).clone();
         let after = variance(&out);
-        assert!(after < before * 0.2, "blur should flatten the checkerboard: {before} -> {after}");
+        assert!(
+            after < before * 0.2,
+            "blur should flatten the checkerboard: {before} -> {after}"
+        );
     }
 
     #[test]
@@ -513,8 +540,16 @@ mod tests {
             }
         }
         let out = c.process(&frame, Some(&mask), None, 1.0 / 30.0).clone();
-        assert_eq!(out.pixel(2, 8), [180, 180, 180], "person side should be untouched");
-        assert_eq!(out.pixel(29, 8), [0, 0, 0], "background side should be black");
+        assert_eq!(
+            out.pixel(2, 8),
+            [180, 180, 180],
+            "person side should be untouched"
+        );
+        assert_eq!(
+            out.pixel(29, 8),
+            [0, 0, 0],
+            "background side should be black"
+        );
     }
 
     #[test]
@@ -549,7 +584,9 @@ mod tests {
         let mut cfg = CompositorConfig::default();
         cfg.zoom = 2.0;
         let mut c = Compositor::new(cfg, 64, 32);
-        let out = c.process(&frame, None, Some((32.0, 16.0)), 1.0 / 30.0).clone();
+        let out = c
+            .process(&frame, None, Some((32.0, 16.0)), 1.0 / 30.0)
+            .clone();
         // zoom 2 about the centre: the crop is 32x16 starting at x=16, so the
         // output's left edge is frame x=15.75 (gradient 4/px) and the right edge
         // is frame x=47.75
@@ -557,7 +594,11 @@ mod tests {
         let last = out.pixel(63, 16)[0];
         assert!((first as i32 - 63).abs() <= 6, "first {first}");
         assert!((last as i32 - 191).abs() <= 6, "last {last}");
-        assert!((c.last_crop.w - 32.0).abs() < 0.01, "crop {:?}", c.last_crop);
+        assert!(
+            (c.last_crop.w - 32.0).abs() < 0.01,
+            "crop {:?}",
+            c.last_crop
+        );
     }
 
     #[test]
@@ -605,11 +646,22 @@ mod tests {
         assert_eq!(out.len(), img.data.len());
         let blurred = RgbImage::from_rgb(img.width, img.height, out);
         let after = variance(&blurred);
-        assert!(after < before * 0.1, "variance should collapse: {before} -> {after}");
+        assert!(
+            after < before * 0.1,
+            "variance should collapse: {before} -> {after}"
+        );
         let mean_in: f32 = img.data.iter().step_by(3).map(|v| *v as f32).sum::<f32>()
             / (img.width * img.height) as f32;
-        let mean_out: f32 = blurred.data.iter().step_by(3).map(|v| *v as f32).sum::<f32>()
+        let mean_out: f32 = blurred
+            .data
+            .iter()
+            .step_by(3)
+            .map(|v| *v as f32)
+            .sum::<f32>()
             / (img.width * img.height) as f32;
-        assert!((mean_in - mean_out).abs() < 6.0, "mean drifted {mean_in} -> {mean_out}");
+        assert!(
+            (mean_in - mean_out).abs() < 6.0,
+            "mean drifted {mean_in} -> {mean_out}"
+        );
     }
 }

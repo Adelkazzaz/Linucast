@@ -55,7 +55,11 @@ impl CaptureFormat {
                 if data.len() < need {
                     return None;
                 }
-                Some(RgbImage::from_rgb(self.width, self.height, data[..need].to_vec()))
+                Some(RgbImage::from_rgb(
+                    self.width,
+                    self.height,
+                    data[..need].to_vec(),
+                ))
             }
             PixelFormat::Bgr24 => {
                 let need = (self.width as usize) * (self.height as usize) * 3;
@@ -142,7 +146,12 @@ unsafe fn xioctl<T>(fd: RawFd, req: libc::c_ulong, arg: *mut T) -> io::Result<()
 
 fn open_device(path: &str) -> Result<RawFd> {
     let c = CString::new(path).map_err(|_| Error::Device(format!("bad device path {path:?}")))?;
-    let fd = unsafe { libc::open(c.as_ptr(), libc::O_RDWR | libc::O_NONBLOCK | libc::O_CLOEXEC) };
+    let fd = unsafe {
+        libc::open(
+            c.as_ptr(),
+            libc::O_RDWR | libc::O_NONBLOCK | libc::O_CLOEXEC,
+        )
+    };
     if fd < 0 {
         let e = io::Error::last_os_error();
         let hint = match e.raw_os_error() {
@@ -160,7 +169,8 @@ fn open_device(path: &str) -> Result<RawFd> {
 
 fn query_caps(fd: RawFd) -> Result<(u32, u32, String)> {
     let mut cap = v4l2_capability::zeroed();
-    unsafe { xioctl(fd, VIDIOC_QUERYCAP, &mut cap) }.map_err(|e| Error::io("VIDIOC_QUERYCAP", e))?;
+    unsafe { xioctl(fd, VIDIOC_QUERYCAP, &mut cap) }
+        .map_err(|e| Error::io("VIDIOC_QUERYCAP", e))?;
     let card = String::from_utf8_lossy(&cap.card)
         .trim_end_matches('\0')
         .to_string();
@@ -352,7 +362,11 @@ fn dqbuf(fd: RawFd, buf_type: u32) -> io::Result<v4l2_buffer> {
 
 fn stream(fd: RawFd, buf_type: u32, on: bool) -> io::Result<()> {
     let mut t = buf_type as i32;
-    let req = if on { VIDIOC_STREAMON } else { VIDIOC_STREAMOFF };
+    let req = if on {
+        VIDIOC_STREAMON
+    } else {
+        VIDIOC_STREAMOFF
+    };
     unsafe { xioctl(fd, req, &mut t) }
 }
 
@@ -441,10 +455,12 @@ impl V4l2Capture {
         self.fmt
     }
 
-    pub fn next_frame(&mut self, out: &mut Vec<u8>, timeout: Duration) -> Result<Option<FrameMeta>> {
-        if !wait_fd(self.fd, libc::POLLIN, timeout)
-            .map_err(|e| Error::io("poll(capture)", e))?
-        {
+    pub fn next_frame(
+        &mut self,
+        out: &mut Vec<u8>,
+        timeout: Duration,
+    ) -> Result<Option<FrameMeta>> {
+        if !wait_fd(self.fd, libc::POLLIN, timeout).map_err(|e| Error::io("poll(capture)", e))? {
             return Ok(None);
         }
         let b = match dqbuf(self.fd, V4L2_BUF_TYPE_VIDEO_CAPTURE) {
@@ -773,7 +789,10 @@ mod tests {
         assert_eq!(fmt.format, PixelFormat::Yuyv);
         assert_eq!(fmt.stride, 128);
         let mut buf = Vec::new();
-        let meta = src.next_frame(&mut buf, Duration::from_millis(1)).unwrap().unwrap();
+        let meta = src
+            .next_frame(&mut buf, Duration::from_millis(1))
+            .unwrap()
+            .unwrap();
         assert_eq!(meta.bytes, 64 * 48 * 2);
         let img = fmt.to_rgb(&buf).unwrap();
         assert_eq!(img.width, 64);
@@ -867,7 +886,8 @@ mod tests {
 
     #[test]
     fn opening_a_non_video_file_fails_cleanly() {
-        let path = std::env::temp_dir().join(format!("linucast-not-a-device-{}", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("linucast-not-a-device-{}", std::process::id()));
         std::fs::write(&path, b"not a video device").unwrap();
         let err = match V4l2Output::open(path.to_str().unwrap(), 640, 480, 30) {
             Ok(_) => panic!("a plain file is not a video device"),

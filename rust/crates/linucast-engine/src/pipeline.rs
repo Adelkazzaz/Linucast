@@ -70,6 +70,61 @@ impl MaskSource for EllipseMask {
     }
 }
 
+/// A mask from a real model, refreshed every `stride` frames. Between model
+/// runs the last mask is reused, which is the whole point of decoupling
+/// inference from the frame path: the camera keeps flowing at its own rate.
+#[allow(dead_code)] // wired in once a backend is compiled in; see docs/inference.md
+pub struct ModelMask {
+    segmenter: Box<dyn linucast_infer::Segmenter>,
+    stride: u64,
+    last: Option<Mask>,
+    center: Option<(f32, f32)>,
+    failures: u32,
+    pub infer_ms: f32,
+}
+
+#[allow(dead_code)]
+impl ModelMask {
+    pub fn new(segmenter: Box<dyn linucast_infer::Segmenter>, stride: u64) -> Self {
+        Self {
+            segmenter,
+            stride: stride.max(1),
+            last: None,
+            center: None,
+            failures: 0,
+            infer_ms: 0.0,
+        }
+    }
+}
+
+impl MaskSource for ModelMask {
+    fn mask(&mut self, frame: &RgbImage, sequence: u64) -> Option<Mask> {
+        let due = sequence % self.stride == 0 || self.last.is_none();
+        if due {
+            let started = Instant::now();
+            match self.segmenter.segment(frame) {
+                Ok(m) => {
+                    self.center = linucast_infer::centroid(&m);
+                    self.last = Some(m);
+                    self.failures = 0;
+                }
+                Err(e) => {
+                    self.failures += 1;
+                    if self.failures <= 3 {
+                        log::warn!("inference failed: {e}");
+                    }
+                }
+            }
+            self.infer_ms = started.elapsed().as_secs_f32() * 1000.0;
+        }
+        self.last.clone()
+    }
+
+    fn center(&mut self) -> Option<(f32, f32)> {
+        self.center
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct PipelineReport {
     pub frames_in: u64,
@@ -211,7 +266,10 @@ where
         report.frames_in += 1;
         if meta.error {
             report.errors += 1;
-            log::warn!("source reported a corrupt frame (sequence {})", meta.sequence);
+            log::warn!(
+                "source reported a corrupt frame (sequence {})",
+                meta.sequence
+            );
             continue;
         }
         let fmt = source.format();

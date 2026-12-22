@@ -185,15 +185,14 @@ const IOC_NRSHIFT: u32 = 0;
 const IOC_TYPESHIFT: u32 = IOC_NRSHIFT + IOC_NRBITS;
 const IOC_SIZESHIFT: u32 = IOC_TYPESHIFT + IOC_TYPEBITS;
 const IOC_DIRSHIFT: u32 = IOC_SIZESHIFT + IOC_SIZEBITS;
+#[allow(dead_code)]
 const IOC_NONE: u32 = 0;
 const IOC_WRITE: u32 = 1;
 const IOC_READ: u32 = 2;
 
 const fn ioc(dir: u32, ty: u32, nr: u32, size: u32) -> libc::c_ulong {
-    (((dir << IOC_DIRSHIFT)
-        | (ty << IOC_TYPESHIFT)
-        | (nr << IOC_NRSHIFT)
-        | (size << IOC_SIZESHIFT)) as i64) as libc::c_ulong
+    (((dir << IOC_DIRSHIFT) | (ty << IOC_TYPESHIFT) | (nr << IOC_NRSHIFT) | (size << IOC_SIZESHIFT))
+        as i64) as libc::c_ulong
 }
 
 const fn ior(ty: u32, nr: u32, size: u32) -> libc::c_ulong {
@@ -249,8 +248,14 @@ mod tests {
         assert_eq!(offset_of!(v4l2_capability, device_caps), 88);
         assert_eq!(offset_of!(v4l2_fmtdesc, pixelformat), 44);
         assert_eq!(offset_of!(v4l2_format, pix), 8);
-        assert_eq!(offset_of!(v4l2_format, pix) + offset_of!(v4l2_pix_format, width), 8);
-        assert_eq!(offset_of!(v4l2_format, pix) + offset_of!(v4l2_pix_format, bytesperline), 24);
+        assert_eq!(
+            offset_of!(v4l2_format, pix) + offset_of!(v4l2_pix_format, width),
+            8
+        );
+        assert_eq!(
+            offset_of!(v4l2_format, pix) + offset_of!(v4l2_pix_format, bytesperline),
+            24
+        );
         assert_eq!(offset_of!(v4l2_requestbuffers, capabilities), 12);
         assert_eq!(offset_of!(v4l2_buffer, bytesused), 8);
         assert_eq!(offset_of!(v4l2_buffer, flags), 12);
