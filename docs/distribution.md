@@ -8,10 +8,10 @@ itself.
 ```sh
 cargo build --release -p linucast-engine
 ./packaging/debian/build-deb.sh --engine target/release/linucast-engine \
-    --version 0.2.0 --arch amd64 --out dist/out
+    --version 0.2.1 --arch amd64 --out dist/out
 ```
 
-`dist/out/linucast_0.2.0_amd64.deb` contains:
+`dist/out/linucast_0.2.1_amd64.deb` contains:
 
 | Path | Why |
 |---|---|

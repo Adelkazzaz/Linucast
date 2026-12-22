@@ -13,7 +13,7 @@ One Rust binary. No Python, no OpenCV, no C++ toolchain, no pybind11.
 Ubuntu and Debian, from the package:
 
 ```sh
-sudo apt install ./linucast_0.2.0_amd64.deb
+sudo apt install ./linucast_0.2.1_amd64.deb
 ```
 
 Or from the APT repository, so `apt upgrade` keeps it current:
@@ -79,7 +79,7 @@ Working and verified:
   `v4l2loopback`, runs the engine into `/dev/video10`, reads the frames back
   with ffmpeg as an independent consumer, and checks that the centre of the
   frame is sharp while the corners are blurred
-- 77 unit tests, including the V4L2 struct layouts and ioctl numbers checked
+- 78 unit tests, including the V4L2 struct layouts and ioctl numbers checked
   against the kernel headers
 
 Not done yet, and not claimed:
@@ -115,7 +115,7 @@ docs/                  inference and distribution notes
 ## Development
 
 ```sh
-cargo test --workspace          # 77 tests, no devices needed
+cargo test --workspace          # 78 tests, no devices needed
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets
 cargo run -p linucast-engine -- --source test --sink png --png-dir /tmp/frames --frames 10

@@ -2,13 +2,13 @@
 # Build a .deb from an already-built engine binary.
 #
 #   packaging/debian/build-deb.sh --engine target/release/linucast-engine \
-#                            --version 0.2.0 --arch amd64 --out dist/out
+#                            --version 0.2.1 --arch amd64 --out dist/out
 #
 # Needs dpkg-deb (Debian/Ubuntu). Produces linucast_<version>_<arch>.deb.
 set -eu
 
 ENGINE=""
-VERSION="0.2.0"
+VERSION="0.2.1"
 ARCH="amd64"
 OUT="dist/out"
 

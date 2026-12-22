@@ -269,7 +269,7 @@ checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
 name = "linucast-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "log",
  "rayon",
@@ -278,7 +278,7 @@ dependencies = [
 
 [[package]]
 name = "linucast-engine"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -292,7 +292,7 @@ dependencies = [
 
 [[package]]
 name = "linucast-infer"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "linucast-core",
  "log",
@@ -301,7 +301,7 @@ dependencies = [
 
 [[package]]
 name = "linucast-v4l2"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "libc",
  "linucast-core",

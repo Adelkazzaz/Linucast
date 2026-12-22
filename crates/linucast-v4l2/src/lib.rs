@@ -11,7 +11,7 @@ use std::ffi::CString;
 use std::io;
 use std::os::unix::io::RawFd;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use linucast_core::color::{gray8_to_rgb, nv12_to_rgb, rgb_to_yuyv, yuyv_to_rgb};
 use linucast_core::{PixelFormat, RgbImage};
@@ -360,6 +360,25 @@ fn dqbuf(fd: RawFd, buf_type: u32) -> io::Result<v4l2_buffer> {
     Ok(b)
 }
 
+/// True when a dequeue simply found no buffer to hand over.
+///
+/// v4l2loopback's `vidioc_dqbuf` answers `-EFAULT` for an output device whose
+/// queue of writable buffers is empty (`if (!bufd) return -EFAULT;` on the
+/// `outbufs_list` path), and that list only refills once something has the
+/// camera open. So while nothing consumes the virtual camera - the normal
+/// state before Zoom or ffmpeg attaches - every dequeue comes back EFAULT. It
+/// means "nothing to write into yet", exactly like EAGAIN, and must not stop
+/// the engine.
+/// How long one frame waits for the virtual camera to have room for it before
+/// it is dropped: long enough to cover the gap between the engine starting and
+/// a consumer opening the device, short enough that a pipeline with no consumer
+/// keeps running at its normal pace.
+const WAIT_FOR_CONSUMER: Duration = Duration::from_millis(2000);
+
+fn is_no_output_buffer(e: &io::Error) -> bool {
+    matches!(e.raw_os_error(), Some(code) if code == libc::EAGAIN || code == libc::EFAULT)
+}
+
 fn stream(fd: RawFd, buf_type: u32, on: bool) -> io::Result<()> {
     let mut t = buf_type as i32;
     let req = if on {
@@ -543,6 +562,14 @@ impl V4l2Output {
         )?;
         let _ = set_fps(fd, V4L2_BUF_TYPE_VIDEO_OUTPUT, want_fps);
         let bufs = request_and_map(fd, V4L2_BUF_TYPE_VIDEO_OUTPUT, 2)?;
+        // Prime the queue the way every known-good v4l2loopback writer does:
+        // every buffer is handed to the driver before streaming starts, so the
+        // first dequeue has something to return. Relying on REQBUFS to prime it
+        // is what left the queue empty here.
+        for index in 0..bufs.len() as u32 {
+            qbuf(fd, V4L2_BUF_TYPE_VIDEO_OUTPUT, index, 0)
+                .map_err(|e| Error::io("VIDIOC_QBUF (output, initial)", e))?;
+        }
         stream(fd, V4L2_BUF_TYPE_VIDEO_OUTPUT, true)
             .map_err(|e| Error::io("VIDIOC_STREAMON (output)", e))?;
         Ok(Self {
@@ -564,8 +591,13 @@ impl V4l2Output {
         &self.path
     }
 
-    /// Non-blocking-ish write: if the device has no free buffer within a couple
-    /// of milliseconds (nothing reading yet), the frame is dropped and counted.
+    /// Write one frame into the loopback device.
+    ///
+    /// The queue only has room once a consumer has the camera open, so a frame
+    /// waits up to WAIT_FOR_CONSUMER for room before it is dropped. Waiting
+    /// matters: dropping instantly would burn the caller's whole frame budget
+    /// in the seconds before Zoom or ffmpeg attaches, and the camera would go
+    /// quiet exactly when something starts listening.
     pub fn write_frame(&mut self, data: &[u8]) -> Result<WriteOutcome> {
         if data.len() > self.fmt.frame_bytes().max(self.bufs[0].len) {
             return Err(Error::Device(format!(
@@ -573,19 +605,26 @@ impl V4l2Output {
                 data.len()
             )));
         }
-        if !wait_fd(self.fd, libc::POLLOUT, Duration::from_millis(5))
-            .map_err(|e| Error::io("poll(output)", e))?
-        {
-            self.drops += 1;
-            return Ok(WriteOutcome::Dropped);
-        }
-        let b = match dqbuf(self.fd, V4L2_BUF_TYPE_VIDEO_OUTPUT) {
-            Ok(b) => b,
-            Err(e) if e.raw_os_error() == Some(libc::EAGAIN) => {
+        let deadline = Instant::now() + WAIT_FOR_CONSUMER;
+        let b = loop {
+            let ready = wait_fd(self.fd, libc::POLLOUT, Duration::from_millis(5))
+                .map_err(|e| Error::io("poll(output)", e))?;
+            if ready {
+                match dqbuf(self.fd, V4L2_BUF_TYPE_VIDEO_OUTPUT) {
+                    Ok(b) => break b,
+                    Err(e) if is_no_output_buffer(&e) => {
+                        if Instant::now() >= deadline {
+                            self.drops += 1;
+                            return Ok(WriteOutcome::Dropped);
+                        }
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(e) => return Err(Error::io("VIDIOC_DQBUF (output)", e)),
+                }
+            } else if Instant::now() >= deadline {
                 self.drops += 1;
                 return Ok(WriteOutcome::Dropped);
             }
-            Err(e) => return Err(Error::io("VIDIOC_DQBUF (output)", e)),
         };
         let index = b.index as usize;
         let n = data.len().min(self.bufs[index].len);
@@ -899,5 +938,24 @@ mod tests {
             "{text}"
         );
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn an_empty_output_queue_is_not_a_fatal_error() {
+        // EFAULT is what v4l2loopback returns from DQBUF on an output device
+        // with an empty outbufs_list, the normal state until a consumer
+        // attaches. It must count as a dropped frame, not an exit.
+        assert!(is_no_output_buffer(&io::Error::from_raw_os_error(
+            libc::EFAULT
+        )));
+        assert!(is_no_output_buffer(&io::Error::from_raw_os_error(
+            libc::EAGAIN
+        )));
+        assert!(!is_no_output_buffer(&io::Error::from_raw_os_error(
+            libc::EINVAL
+        )));
+        assert!(!is_no_output_buffer(&io::Error::from_raw_os_error(
+            libc::ENODEV
+        )));
     }
 }
