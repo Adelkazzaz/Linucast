@@ -103,7 +103,10 @@ jobs:
             (the mask source is a synthetic ellipse until a runtime is chosen).
 
       - name: publish the apt repository to gh-pages under /apt
-        if: github.ref_type == 'tag'
+        # Publishing is a separate decision from releasing: without the archive
+        # key the repository would be unsigned and apt would refuse it, so this
+        # only runs once the key is configured.
+        if: github.ref_type == 'tag' && vars.APT_GPG_KEY_ID != ''
         uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}

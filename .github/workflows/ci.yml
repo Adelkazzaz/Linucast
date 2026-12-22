@@ -2,7 +2,8 @@ name: ci
 
 on:
   push:
-    branches: [main, rust-rewrite]
+    branches: [main]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
