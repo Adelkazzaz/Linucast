@@ -79,7 +79,6 @@ impl Mask {
             return out;
         }
         let ow = out_w as usize;
-        let oh = out_h as usize;
         let sw = self.width as usize;
         let sh = self.height as usize;
         let sx = w / out_w as f32;
