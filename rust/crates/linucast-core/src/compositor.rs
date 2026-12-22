@@ -1,0 +1,615 @@
+//! The frame compositor: crop and zoom, then blend the person over the effect.
+//!
+//! Everything here runs at output resolution, after the crop, so a zoomed view
+//! costs the same as an unzoomed one and stays sharp.
+
+use std::time::Instant;
+
+use crate::color::RgbImage;
+use crate::mask::{feather, threshold, Mask, TemporalSmoother};
+use crate::tracker::{crop_rect, CropTracker, RectF};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum BackgroundMode {
+    Blur,
+    Remove,
+    Replace,
+}
+
+impl BackgroundMode {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.to_ascii_lowercase().as_str() {
+            "blur" => Some(BackgroundMode::Blur),
+            "remove" | "none" => Some(BackgroundMode::Remove),
+            "replace" | "image" => Some(BackgroundMode::Replace),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            BackgroundMode::Blur => "blur",
+            BackgroundMode::Remove => "remove",
+            BackgroundMode::Replace => "replace",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct CompositorConfig {
+    pub mode: BackgroundMode,
+    /// Blur radius driver, 1..64. Higher is smoother.
+    pub blur_strength: u32,
+    /// Alpha feather radius in output pixels. 0 disables feathering.
+    pub feather_radius: u32,
+    /// Mask threshold, 0..255.
+    pub threshold: u8,
+    /// Temporal alpha blend, 0..1. Higher follows the model faster.
+    pub temporal_alpha: f32,
+    /// 1.0 is the full frame, 2.0 is a 2x crop.
+    pub zoom: f32,
+}
+
+impl Default for CompositorConfig {
+    fn default() -> Self {
+        Self {
+            mode: BackgroundMode::Blur,
+            blur_strength: 25,
+            feather_radius: 9,
+            threshold: 153,
+            temporal_alpha: 0.35,
+            zoom: 1.0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CompositeTiming {
+    pub sample_us: u64,
+    pub mask_us: u64,
+    pub effect_us: u64,
+    pub blend_us: u64,
+}
+
+impl CompositeTiming {
+    pub fn total_us(&self) -> u64 {
+        self.sample_us + self.mask_us + self.effect_us + self.blend_us
+    }
+
+    pub fn total_ms(&self) -> f32 {
+        self.total_us() as f32 / 1000.0
+    }
+}
+
+pub struct Compositor {
+    cfg: CompositorConfig,
+    out_w: u32,
+    out_h: u32,
+    work: RgbImage,
+    effect: Vec<u8>,
+    alpha: Mask,
+    smoother: TemporalSmoother,
+    tracker: CropTracker,
+    background: Option<RgbImage>,
+    pub timing: CompositeTiming,
+    /// Fraction of the output covered by the person, 0..1.
+    pub coverage: f32,
+    pub last_crop: RectF,
+}
+
+impl Compositor {
+    pub fn new(cfg: CompositorConfig, out_w: u32, out_h: u32) -> Self {
+        let out_w = out_w.max(2) & !1;
+        let out_h = out_h.max(2) & !1;
+        Self {
+            cfg,
+            out_w,
+            out_h,
+            work: RgbImage::new(out_w, out_h),
+            effect: vec![0u8; (out_w as usize) * (out_h as usize) * 3],
+            alpha: Mask::filled(out_w, out_h, 255),
+            smoother: TemporalSmoother::new(cfg.temporal_alpha),
+            tracker: CropTracker::new(),
+            background: None,
+            timing: CompositeTiming::default(),
+            coverage: 1.0,
+            last_crop: RectF::new(0.0, 0.0, out_w as f32, out_h as f32),
+        }
+    }
+
+    pub fn config(&self) -> &CompositorConfig {
+        &self.cfg
+    }
+
+    pub fn set_config(&mut self, cfg: CompositorConfig) {
+        self.cfg = cfg;
+        self.smoother.set_alpha(cfg.temporal_alpha);
+    }
+
+    pub fn output_size(&self) -> (u32, u32) {
+        (self.out_w, self.out_h)
+    }
+
+    /// Store a background image, pre-scaled to the output size.
+    pub fn set_background(&mut self, img: &RgbImage) {
+        let mut scaled = RgbImage::new(self.out_w, self.out_h);
+        let rect = RectF::new(0.0, 0.0, img.width as f32, img.height as f32);
+        sample_rgb_region(img, rect, &mut scaled);
+        self.background = Some(scaled);
+    }
+
+    pub fn has_background(&self) -> bool {
+        self.background.is_some()
+    }
+
+    pub fn reset_tracking(&mut self) {
+        self.tracker.reset();
+    }
+
+    /// One frame in, one frame out. `mask` is the model output at model
+    /// resolution (or None when the model has not produced one yet), `center`
+    /// is the face centre in camera pixels, `dt` is seconds since the last frame.
+    pub fn process(
+        &mut self,
+        frame: &RgbImage,
+        mask: Option<&Mask>,
+        center: Option<(f32, f32)>,
+        dt: f32,
+    ) -> &RgbImage {
+        // 1. crop and zoom
+        let t0 = Instant::now();
+        let (cx, cy) = self.tracker.update(center, dt);
+        let rect = crop_rect(
+            cx,
+            cy,
+            self.cfg.zoom,
+            frame.width,
+            frame.height,
+            self.out_w,
+            self.out_h,
+        );
+        self.last_crop = rect;
+        sample_rgb_region(frame, rect, &mut self.work);
+        let t1 = Instant::now();
+        self.timing.sample_us = t1.duration_since(t0).as_micros() as u64;
+
+        // 2. alpha
+        let t2 = Instant::now();
+        let mask = match mask {
+            None => {
+                self.coverage = 1.0;
+                self.timing.mask_us = t2.duration_since(t1).as_micros() as u64;
+                return &self.work;
+            }
+            Some(m) => m,
+        };
+        let sx = mask.width as f32 / frame.width.max(1) as f32;
+        let sy = mask.height as f32 / frame.height.max(1) as f32;
+        let sampled = mask.sample_region(
+            rect.x * sx,
+            rect.y * sy,
+            rect.w * sx,
+            rect.h * sy,
+            self.out_w,
+            self.out_h,
+        );
+        let hard = threshold(&sampled, self.cfg.threshold);
+        let soft = if self.cfg.feather_radius > 0 {
+            feather(&hard, self.cfg.feather_radius)
+        } else {
+            hard
+        };
+        self.alpha = self.smoother.blend(&soft).clone();
+        let t3 = Instant::now();
+        self.timing.mask_us = t3.duration_since(t2).as_micros() as u64;
+
+        let person = self.alpha.data.iter().filter(|v| **v > 127).count();
+        self.coverage = person as f32 / self.alpha.data.len().max(1) as f32;
+
+        // Nothing to do when the whole frame is the person.
+        if person == self.alpha.data.len() {
+            self.timing.effect_us = 0;
+            self.timing.blend_us = 0;
+            return &self.work;
+        }
+
+        // 3. the effect image
+        let t4 = Instant::now();
+        match self.cfg.mode {
+            BackgroundMode::Remove => {
+                self.effect.iter_mut().for_each(|v| *v = 0);
+            }
+            BackgroundMode::Replace => match &self.background {
+                Some(bg) => self.effect.copy_from_slice(&bg.data),
+                None => self.effect.iter_mut().for_each(|v| *v = 0),
+            },
+            BackgroundMode::Blur => {
+                self.effect = blur_rgb(&self.work, self.cfg.blur_strength);
+            }
+        }
+        let t5 = Instant::now();
+        self.timing.effect_us = t5.duration_since(t4).as_micros() as u64;
+
+        // 4. blend
+        for (i, a) in self.alpha.data.iter().enumerate() {
+            let a = *a as u32;
+            if a == 255 {
+                continue;
+            }
+            let inv = 255 - a;
+            let base = i * 3;
+            for c in 0..3 {
+                let fg = self.work.data[base + c] as u32;
+                let bg = self.effect[base + c] as u32;
+                self.work.data[base + c] = ((fg * a + bg * inv + 127) / 255) as u8;
+            }
+        }
+        self.timing.blend_us = t5.elapsed().as_micros() as u64;
+        &self.work
+    }
+}
+
+/// Bilinear sample of a source rectangle into a destination image. Used both for
+/// crop and zoom and for scaling a background image.
+pub fn sample_rgb_region(src: &RgbImage, r: RectF, dst: &mut RgbImage) {
+    let ow = dst.width as usize;
+    let oh = dst.height as usize;
+    if ow == 0 || oh == 0 || src.width == 0 || src.height == 0 {
+        return;
+    }
+    let identity = r.x.abs() < 1e-3
+        && r.y.abs() < 1e-3
+        && (r.w - src.width as f32).abs() < 1e-3
+        && (r.h - src.height as f32).abs() < 1e-3
+        && src.width == dst.width
+        && src.height == dst.height;
+    if identity {
+        dst.data.copy_from_slice(&src.data);
+        return;
+    }
+    let sw = src.width as usize;
+    let sh = src.height as usize;
+    let sx = r.w / ow as f32;
+    let sy = r.h / oh as f32;
+    let max_x = (sw - 1) as f32;
+    let max_y = (sh - 1) as f32;
+    for oy in 0..oh {
+        let fy = (r.y + (oy as f32 + 0.5) * sy - 0.5).clamp(0.0, max_y);
+        let y0 = fy.floor() as usize;
+        let y1 = (y0 + 1).min(sh - 1);
+        let wy = fy - y0 as f32;
+        for ox in 0..ow {
+            let fx = (r.x + (ox as f32 + 0.5) * sx - 0.5).clamp(0.0, max_x);
+            let x0 = fx.floor() as usize;
+            let x1 = (x0 + 1).min(sw - 1);
+            let wx = fx - x0 as f32;
+            let i00 = (y0 * sw + x0) * 3;
+            let i10 = (y0 * sw + x1) * 3;
+            let i01 = (y1 * sw + x0) * 3;
+            let i11 = (y1 * sw + x1) * 3;
+            let o = (oy * ow + ox) * 3;
+            for c in 0..3 {
+                let p00 = src.data[i00 + c] as f32;
+                let p10 = src.data[i10 + c] as f32;
+                let p01 = src.data[i01 + c] as f32;
+                let p11 = src.data[i11 + c] as f32;
+                let top = p00 + (p10 - p00) * wx;
+                let bot = p01 + (p11 - p01) * wx;
+                dst.data[o + c] = (top + (bot - top) * wy).round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+}
+
+#[inline]
+fn cl(i: isize, n: usize) -> usize {
+    i.clamp(0, n as isize - 1) as usize
+}
+
+/// In-place separable box blur over an interleaved buffer with `c` channels.
+fn box_blur(buf: &mut [u8], w: usize, h: usize, c: usize, r: usize) {
+    if r == 0 || w == 0 || h == 0 || c == 0 {
+        return;
+    }
+    let win = (2 * r + 1) as u32;
+    let mut tmp = vec![0u8; buf.len()];
+    // horizontal
+    for y in 0..h {
+        for ch in 0..c {
+            let mut sum: u32 = 0;
+            for k in -(r as isize)..=(r as isize) {
+                sum += buf[(y * w + cl(k, w)) * c + ch] as u32;
+            }
+            for x in 0..w {
+                tmp[(y * w + x) * c + ch] = (sum / win) as u8;
+                let out_i = cl(x as isize - r as isize, w);
+                let in_i = cl(x as isize + r as isize + 1, w);
+                sum = sum + buf[(y * w + in_i) * c + ch] as u32 - buf[(y * w + out_i) * c + ch] as u32;
+            }
+        }
+    }
+    // vertical
+    for x in 0..w {
+        for ch in 0..c {
+            let mut sum: u32 = 0;
+            for k in -(r as isize)..=(r as isize) {
+                sum += tmp[(cl(k, h) * w + x) * c + ch] as u32;
+            }
+            for y in 0..h {
+                buf[(y * w + x) * c + ch] = (sum / win) as u8;
+                let out_i = cl(y as isize - r as isize, h);
+                let in_i = cl(y as isize + r as isize + 1, h);
+                sum = sum + tmp[(in_i * w + x) * c + ch] as u32 - tmp[(out_i * w + x) * c + ch] as u32;
+            }
+        }
+    }
+}
+
+/// Blur the way a background blur should look: downsample, blur small, upsample.
+/// A 51x51 Gaussian at full resolution was the most expensive thing in the old
+/// frame path; this is a fraction of the cost and looks the same.
+pub fn blur_rgb(img: &RgbImage, strength: u32) -> Vec<u8> {
+    let ds = 4usize;
+    let w = img.width as usize;
+    let h = img.height as usize;
+    let lw = (w / ds).max(1);
+    let lh = (h / ds).max(1);
+    let mut small = vec![0u8; lw * lh * 3];
+    for ly in 0..lh {
+        for lx in 0..lw {
+            let mut sum = [0u32; 3];
+            let mut n = 0u32;
+            for y in (ly * ds)..((ly + 1) * ds).min(h) {
+                for x in (lx * ds)..((lx + 1) * ds).min(w) {
+                    let i = (y * w + x) * 3;
+                    sum[0] += img.data[i] as u32;
+                    sum[1] += img.data[i + 1] as u32;
+                    sum[2] += img.data[i + 2] as u32;
+                    n += 1;
+                }
+            }
+            let n = n.max(1);
+            let o = (ly * lw + lx) * 3;
+            small[o] = (sum[0] / n) as u8;
+            small[o + 1] = (sum[1] / n) as u8;
+            small[o + 2] = (sum[2] / n) as u8;
+        }
+    }
+    let r = ((strength as f32) / 6.0).round().clamp(1.0, 12.0) as usize;
+    box_blur(&mut small, lw, lh, 3, r);
+    box_blur(&mut small, lw, lh, 3, r);
+    box_blur(&mut small, lw, lh, 3, r);
+
+    let mut out = vec![0u8; w * h * 3];
+    for oy in 0..h {
+        let fy = ((oy as f32 + 0.5) / ds as f32 - 0.5).clamp(0.0, (lh - 1) as f32);
+        let y0 = fy.floor() as usize;
+        let y1 = (y0 + 1).min(lh - 1);
+        let wy = fy - y0 as f32;
+        for ox in 0..w {
+            let fx = ((ox as f32 + 0.5) / ds as f32 - 0.5).clamp(0.0, (lw - 1) as f32);
+            let x0 = fx.floor() as usize;
+            let x1 = (x0 + 1).min(lw - 1);
+            let wx = fx - x0 as f32;
+            let i00 = (y0 * lw + x0) * 3;
+            let i10 = (y0 * lw + x1) * 3;
+            let i01 = (y1 * lw + x0) * 3;
+            let i11 = (y1 * lw + x1) * 3;
+            let o = (oy * w + ox) * 3;
+            for c in 0..3 {
+                let p00 = small[i00 + c] as f32;
+                let p10 = small[i10 + c] as f32;
+                let p01 = small[i01 + c] as f32;
+                let p11 = small[i11 + c] as f32;
+                let top = p00 + (p10 - p00) * wx;
+                let bot = p01 + (p11 - p01) * wx;
+                out[o + c] = (top + (bot - top) * wy).round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn checkerboard(w: u32, h: u32, block: u32) -> RgbImage {
+        let mut img = RgbImage::new(w, h);
+        for y in 0..h {
+            for x in 0..w {
+                let on = ((x / block) + (y / block)) % 2 == 0;
+                let v = if on { 240 } else { 15 };
+                img.set_pixel(x, y, [v, v, v]);
+            }
+        }
+        img
+    }
+
+    fn variance(img: &RgbImage) -> f32 {
+        let n = (img.width * img.height) as f32;
+        let mean: f32 = img.data.iter().step_by(3).map(|v| *v as f32).sum::<f32>() / n;
+        img.data
+            .iter()
+            .step_by(3)
+            .map(|v| {
+                let d = *v as f32 - mean;
+                d * d
+            })
+            .sum::<f32>()
+            / n
+    }
+
+    #[test]
+    fn no_mask_passes_the_frame_through() {
+        let mut c = Compositor::new(CompositorConfig::default(), 32, 16);
+        let frame = checkerboard(32, 16, 4);
+        let out = c.process(&frame, None, None, 1.0 / 30.0).clone();
+        assert_eq!(out.data, frame.data);
+    }
+
+    #[test]
+    fn full_mask_passes_the_frame_through() {
+        let mut c = Compositor::new(CompositorConfig::default(), 32, 16);
+        let frame = checkerboard(32, 16, 4);
+        let mask = Mask::filled(8, 4, 255);
+        let out = c.process(&frame, Some(&mask), None, 1.0 / 30.0).clone();
+        assert_eq!(out.data, frame.data);
+        assert!((c.coverage - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn empty_mask_removes_everything() {
+        let mut cfg = CompositorConfig::default();
+        cfg.mode = BackgroundMode::Remove;
+        let mut c = Compositor::new(cfg, 32, 16);
+        let frame = checkerboard(32, 16, 4);
+        let mask = Mask::filled(8, 4, 0);
+        let out = c.process(&frame, Some(&mask), None, 1.0 / 30.0).clone();
+        assert!(out.data.iter().all(|v| *v == 0), "expected black");
+        assert!(c.coverage < 0.01);
+    }
+
+    #[test]
+    fn empty_mask_replaces_with_background() {
+        let mut cfg = CompositorConfig::default();
+        cfg.mode = BackgroundMode::Replace;
+        let mut c = Compositor::new(cfg, 32, 16);
+        c.set_background(&RgbImage::filled(64, 32, [7, 200, 9]));
+        let frame = checkerboard(32, 16, 4);
+        let mask = Mask::filled(8, 4, 0);
+        let out = c.process(&frame, Some(&mask), None, 1.0 / 30.0).clone();
+        for px in out.data.chunks_exact(3) {
+            assert_eq!(px, &[7, 200, 9]);
+        }
+    }
+
+    #[test]
+    fn empty_mask_blurs_and_kills_detail() {
+        let mut cfg = CompositorConfig::default();
+        cfg.mode = BackgroundMode::Blur;
+        cfg.blur_strength = 30;
+        cfg.feather_radius = 0;
+        let mut c = Compositor::new(cfg, 64, 32);
+        let frame = checkerboard(64, 32, 2);
+        let before = variance(&frame);
+        let mask = Mask::filled(16, 8, 0);
+        let out = c.process(&frame, Some(&mask), None, 1.0 / 30.0).clone();
+        let after = variance(&out);
+        assert!(after < before * 0.2, "blur should flatten the checkerboard: {before} -> {after}");
+    }
+
+    #[test]
+    fn half_mask_keeps_one_side_and_removes_the_other() {
+        let mut cfg = CompositorConfig::default();
+        cfg.mode = BackgroundMode::Remove;
+        cfg.feather_radius = 0;
+        let mut c = Compositor::new(cfg, 32, 16);
+        let frame = RgbImage::filled(32, 16, [180, 180, 180]);
+        let mut mask = Mask::new(32, 16);
+        for y in 0..16 {
+            for x in 0..16 {
+                mask.set(x, y, 255);
+            }
+        }
+        let out = c.process(&frame, Some(&mask), None, 1.0 / 30.0).clone();
+        assert_eq!(out.pixel(2, 8), [180, 180, 180], "person side should be untouched");
+        assert_eq!(out.pixel(29, 8), [0, 0, 0], "background side should be black");
+    }
+
+    #[test]
+    fn feathering_makes_a_soft_edge() {
+        let mut cfg = CompositorConfig::default();
+        cfg.mode = BackgroundMode::Remove;
+        cfg.feather_radius = 8;
+        let mut c = Compositor::new(cfg, 64, 16);
+        let frame = RgbImage::filled(64, 16, [255, 255, 255]);
+        let mut mask = Mask::new(64, 16);
+        for y in 0..16 {
+            for x in 0..32 {
+                mask.set(x, y, 255);
+            }
+        }
+        let out = c.process(&frame, Some(&mask), None, 1.0 / 30.0).clone();
+        let row: Vec<u8> = (0..64).map(|x| out.pixel(x, 8)[0]).collect();
+        let ramp = row.iter().filter(|v| **v > 10 && **v < 245).count();
+        assert!(ramp >= 6, "expected a soft ramp, got {ramp} px: {row:?}");
+    }
+
+    #[test]
+    fn zoom_samples_the_centre() {
+        // horizontal gradient 0..255 across the width
+        let mut frame = RgbImage::new(64, 32);
+        for y in 0..32 {
+            for x in 0..64 {
+                let v = (x * 4) as u8;
+                frame.set_pixel(x, y, [v, 0, 0]);
+            }
+        }
+        let mut cfg = CompositorConfig::default();
+        cfg.zoom = 2.0;
+        let mut c = Compositor::new(cfg, 64, 32);
+        let out = c.process(&frame, None, Some((32.0, 16.0)), 1.0 / 30.0).clone();
+        // zoom 2 about the centre: the crop is 32x16 starting at x=16, so the
+        // output's left edge is frame x=15.75 (gradient 4/px) and the right edge
+        // is frame x=47.75
+        let first = out.pixel(0, 16)[0];
+        let last = out.pixel(63, 16)[0];
+        assert!((first as i32 - 63).abs() <= 6, "first {first}");
+        assert!((last as i32 - 191).abs() <= 6, "last {last}");
+        assert!((c.last_crop.w - 32.0).abs() < 0.01, "crop {:?}", c.last_crop);
+    }
+
+    #[test]
+    fn zoom_extremes_do_not_panic() {
+        let frame = checkerboard(64, 32, 4);
+        for zoom in [1.0, 1.2, 3.0, 40.0] {
+            for center in [(0.0, 0.0), (64.0, 32.0), (-50.0, 900.0)] {
+                let mut cfg = CompositorConfig::default();
+                cfg.zoom = zoom;
+                let mut c = Compositor::new(cfg, 32, 32);
+                let out = c.process(&frame, None, Some(center), 1.0 / 30.0).clone();
+                assert_eq!(out.width, 32);
+                assert_eq!(out.height, 32);
+            }
+        }
+    }
+
+    #[test]
+    fn small_mask_upsamples_to_output() {
+        let mut cfg = CompositorConfig::default();
+        cfg.mode = BackgroundMode::Remove;
+        let mut c = Compositor::new(cfg, 64, 32);
+        let frame = RgbImage::filled(128, 64, [255, 255, 255]);
+        let mask = Mask::filled(32, 16, 0);
+        let out = c.process(&frame, Some(&mask), None, 1.0 / 30.0).clone();
+        assert!(out.data.iter().all(|v| *v == 0));
+        assert!(c.coverage < 0.01);
+    }
+
+    #[test]
+    fn timing_is_recorded() {
+        let mut c = Compositor::new(CompositorConfig::default(), 64, 32);
+        let frame = checkerboard(64, 32, 4);
+        let mask = Mask::filled(16, 8, 0);
+        c.process(&frame, Some(&mask), None, 1.0 / 30.0);
+        // every stage ran; the numbers are wall clock so just check the sum is sane
+        assert!(c.timing.total_us() < 1_000_000);
+    }
+
+    #[test]
+    fn blur_preserves_size_and_reduces_detail() {
+        let img = checkerboard(37, 21, 3);
+        let before = variance(&img);
+        let out = blur_rgb(&img, 25);
+        assert_eq!(out.len(), img.data.len());
+        let blurred = RgbImage::from_rgb(img.width, img.height, out);
+        let after = variance(&blurred);
+        assert!(after < before * 0.1, "variance should collapse: {before} -> {after}");
+        let mean_in: f32 = img.data.iter().step_by(3).map(|v| *v as f32).sum::<f32>()
+            / (img.width * img.height) as f32;
+        let mean_out: f32 = blurred.data.iter().step_by(3).map(|v| *v as f32).sum::<f32>()
+            / (img.width * img.height) as f32;
+        assert!((mean_in - mean_out).abs() < 6.0, "mean drifted {mean_in} -> {mean_out}");
+    }
+}
