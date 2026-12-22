@@ -1,0 +1,18 @@
+[package]
+name = "linucast-infer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Model plumbing for Linucast: letterbox, normalise, logits to mask"
+
+[features]
+default = []
+# Enable once a runtime is wired in; see docs/inference.md
+ort = []
+
+[dependencies]
+linucast-core.workspace = true
+thiserror.workspace = true
+log.workspace = true

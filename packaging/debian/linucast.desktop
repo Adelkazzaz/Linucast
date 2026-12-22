@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Linucast
+GenericName=Virtual Camera
+Comment=AI virtual camera: face tracking and background effects
+Exec=linucast-engine --virtual-cam
+Icon=linucast
+Terminal=false
+Categories=AudioVideo;Video;
+Keywords=camera;webcam;virtual camera;background;blur;

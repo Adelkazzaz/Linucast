@@ -1,0 +1,96 @@
+name: ci
+
+on:
+  push:
+    branches: [main, rust-rewrite]
+  pull_request:
+
+jobs:
+  unit:
+    name: build and unit tests (no devices)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: format
+        working-directory: rust
+        run: cargo fmt --all -- --check
+      - name: clippy
+        working-directory: rust
+        run: cargo clippy --workspace --all-targets
+      - name: unit tests
+        working-directory: rust
+        run: cargo test --workspace
+
+  device:
+    name: loopback device test
+    runs-on: ubuntu-24.04
+    # deliberately independent of the unit job: the device test is the one
+    # result that cannot be reproduced without hardware, so a lint failure must
+    # never hide it
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: build release
+        working-directory: rust
+        run: cargo build --release -p linucast-engine
+      - name: kernel bits
+        # Never fail here. If the module cannot load, the device test below must
+        # still run and say what is missing, and its output must reach the public
+        # run page so it can be read without credentials.
+        run: |
+          set -x
+          echo "kernel: $(uname -r)"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends v4l-utils ffmpeg >/dev/null
+          sudo apt-get install -y "linux-headers-$(uname -r)" || sudo apt-get install -y linux-headers-generic || true
+          sudo apt-get install -y v4l2loopback-dkms || sudo apt-get install -y v4l2loopback-modules || true
+          sudo dkms status || true
+          sudo modprobe v4l2loopback video_nr=10 card_label=LinucastTest exclusive_caps=1 || true
+          {
+            echo "### kernel bits"
+            echo '```'
+            uname -r
+            lsmod | grep -E 'v4l2loopback|vivid' || echo "no v4l2loopback module loaded"
+            ls -l /dev/video* 2>&1 || true
+            v4l2-ctl --list-devices 2>&1 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: device test
+        run: |
+          set -o pipefail
+          sudo -E env "PATH=$PATH" ./ci/device-test.sh 2>&1 | tee /tmp/device-test.log
+          status=$?
+          {
+            echo "### device test (exit $status)"
+            echo '```'
+            tail -80 /tmp/device-test.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+
+      - name: publish failure annotations
+        if: failure()
+        # Annotations are readable through the public check-runs API without a
+        # token, which is the only way to see a failed step's output from
+        # outside an authenticated session.
+        run: |
+          emit() {
+            while IFS= read -r line; do
+              [ -z "$line" ] && continue
+              line=$(printf '%s' "$line" | tr -d '\r' | sed 's/%/%25/g; s/\r//g')
+              echo "::error::$1 $line"
+            done
+          }
+          tail -40 /tmp/device-test.log 2>/dev/null | emit "device-test:"
+          tail -20 /tmp/linucast-engine.log 2>/dev/null | emit "engine:"
+
