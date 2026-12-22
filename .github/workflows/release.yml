@@ -57,9 +57,9 @@ jobs:
         continue-on-error: true
         run: |
           git fetch origin gh-pages --depth 1
-          mkdir -p packaging/apt/pool/main
+          mkdir -p dist/apt/pool/main
           git archive origin/gh-pages apt/pool/main 2>/dev/null | tar -x -C /tmp/old || true
-          [ -d /tmp/old/apt/pool/main ] && cp -n /tmp/old/apt/pool/main/*.deb packaging/apt/pool/main/ || true
+          [ -d /tmp/old/apt/pool/main ] && cp -n /tmp/old/apt/pool/main/*.deb dist/apt/pool/main/ || true
 
       - name: build and sign the apt repository
         env:
@@ -98,6 +98,6 @@ jobs:
         uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: packaging/apt
+          publish_dir: dist/apt
           destination_dir: apt
           keep_files: true
