@@ -274,18 +274,34 @@ jobs:
               libxrandr2 libxi6 libwayland-client0
             sudo modprobe v4l2loopback video_nr=10 card_label=LinucastTest exclusive_caps=1 || true
           } 2>&1 | tail -25
-          for _ in $(seq 1 20); do [ -e /dev/video10 ] && break; sleep 0.2; done
-          if [ ! -e /dev/video10 ]; then
-            echo "::error::/dev/video10 never appeared, so there is nothing to measure"
+          # The module fails to load on some runner instances, which is the
+          # intermittent fault in issue #3, not this job's. Two attempts, and a
+          # device that can actually be written to, before giving up.
+          ready=0
+          for attempt in 1 2; do
+            echo "-- module attempt $attempt"
+            sudo rmmod v4l2loopback 2>/dev/null || true
+            sudo modprobe v4l2loopback video_nr=10 card_label=LinucastTest exclusive_caps=1 2>&1 || true
+            for _ in $(seq 1 20); do [ -e /dev/video10 ] && break; sleep 0.2; done
+            if [ -e /dev/video10 ]; then
+              sudo chmod 666 /dev/video10
+              if [ -w /dev/video10 ] && modinfo -F version v4l2loopback >/dev/null 2>&1; then
+                ready=1
+                break
+              fi
+            fi
+            sleep 3
+          done
+          if [ "$ready" -ne 1 ]; then
+            echo "::error::the loopback device is not usable on this runner, so there is nothing to measure"
             echo "::error::kernel $(uname -r), module: $(modinfo -F version v4l2loopback 2>&1 || echo missing)"
             lsmod | grep v4l2loopback || echo "::error::v4l2loopback is not loaded"
             dmesg | tail -10 | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           fi
-          # The node is root:video and the measurement runs unprivileged. The
-          # package tells a real user to join the video group; a runner has no
-          # session to re-login into, so the node is opened up instead.
-          sudo chmod 666 /dev/video10
+          # The node is root:video and the measurement runs unprivileged; the
+          # package tells a real user to join the video group, a runner has no
+          # session to re-login into.
           echo "::warning::measuring on $(uname -r) with v4l2loopback $(modinfo -F version v4l2loopback 2>&1)"
           ls -l /dev/video10
 
