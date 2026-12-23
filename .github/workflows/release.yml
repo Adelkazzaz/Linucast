@@ -17,6 +17,9 @@ on:
 
 permissions:
   contents: write
+  # The release notes read the measurement jobs' conclusions for this commit.
+  # Naming any permission sets the rest to none, so this has to be asked for.
+  checks: read
 
 jobs:
   release:
@@ -134,30 +137,38 @@ jobs:
           ls -l dist/apt/dists/stable dist/apt/dists/stable/main/binary-amd64
 
       - name: release notes from what this run proved
-        # The notes may only state facts this run established. The virtual camera
-        # is exercised by the separate ci workflow, so its result is read from the
-        # check runs for this commit and reported as it stands: verified only
-        # when that job actually passed.
+        # The notes may only state facts this run, or the measurement jobs for
+        # this same commit, established. The frame-rate and offline jobs live in
+        # the ci workflow, which runs for a tag too; their conclusions are read
+        # from the check runs instead of being assumed, and the wait is bounded
+        # so a job that never appears cannot hold the release open.
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # Wait for the device job instead of racing it: the notes may only
-          # describe what the device job actually concluded for this commit.
-          # Cancelled and skipped runs are ignored; any real failure wins.
-          device="not reported"
-          for i in $(seq 1 40); do
-            device=$(gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/check-runs?per_page=100" \
-              --jq '[.check_runs[] | select(.name == "loopback device test") | (.conclusion // .status)] | map(select(. != "cancelled" and . != "skipped")) | if length == 0 then "not reported" elif any(. == "in_progress" or . == "queued") then "in_progress" elif any(. != "success") then (map(select(. != "success")) | unique | join(", ")) else "success" end' \
-              2>/dev/null || echo "not reported")
-            case "$device" in
-              "not reported" | "in_progress")
-                echo "waiting for the device job ($device), attempt $i"
+          status_of() {
+            gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/check-runs?per_page=100" \
+              --jq "[.check_runs[] | select(.name == \"$1\") | (.conclusion // .status)]
+                    | map(select(. != \"cancelled\" and . != \"skipped\"))
+                    | if length == 0 then \"not reported\"
+                      elif any(. == \"in_progress\" or . == \"queued\") then \"still running\"
+                      elif any(. != \"success\") then (map(select(. != \"success\")) | unique | join(\", \"))
+                      else \"passed\" end" 2>/dev/null || echo "not reported"
+          }
+          frame="not reported"
+          offline="not reported"
+          for i in $(seq 1 30); do
+            frame=$(status_of "virtual camera frame rate, window open and closed")
+            offline=$(status_of "install and run with the network cut")
+            case "$frame $offline" in
+              *"still running"*|*"not reported"*)
+                echo "waiting for the measurement jobs ($i): frame=$frame offline=$offline"
                 sleep 20
                 ;;
               *) break ;;
             esac
           done
-          echo "device test for ${{ github.sha }}: $device"
+          echo "frame-rate job for ${{ github.sha }}: $frame"
+          echo "offline job for ${{ github.sha }}: $offline"
           {
             echo "## linucast ${{ steps.v.outputs.version }}"
             echo
@@ -167,28 +178,47 @@ jobs:
             echo
             echo "- the workspace builds in release mode"
             echo "- every unit test passes (\`cargo test --workspace\`)"
-            echo "- the .deb builds, and this release carries it"
+            echo "- the .deb builds, and this release carries it with \`SHA256SUMS\`"
+            echo "- the package carries ONNX Runtime in \`/usr/lib/linucast\` and the"
+            echo "  window binary; the MediaPipe Selfie Segmentation model is compiled"
+            echo "  into the engine, so nothing is downloaded at run time"
             echo
-            echo "### Virtual camera"
+            echo "### Virtual camera and the person mask"
             echo
-            case "$device" in
-              success)
-                echo "The device job passed on this commit: the engine ran into a"
-                echo "real v4l2loopback device and the frames were read back by ffmpeg."
+            case "$frame" in
+              passed)
+                echo "The frame-rate job passed for this commit: ffmpeg read the"
+                echo "virtual camera back with the engine alone, with the window open"
+                echo "and with the window closed, and the engine named the model as its"
+                echo "mask source. The numbers it measured are on the run page and in"
+                echo "issue #7."
                 ;;
               *)
-                echo "**Not verified for this commit.** The device job reports"
-                echo "\`$device\`, so nothing here should be read as the virtual camera"
-                echo "working. Check the job before trusting that path:"
-                echo "https://github.com/${{ github.repository }}/actions/workflows/ci.yml"
+                echo "**Not verified for this commit.** The frame-rate job reports"
+                echo "\`$frame\`. Nothing here should be read as the virtual camera"
+                echo "working: https://github.com/${{ github.repository }}/actions/workflows/ci.yml"
+                ;;
+            esac
+            echo
+            echo "### Offline"
+            echo
+            case "$offline" in
+              passed)
+                echo "The offline job passed for this commit: the .deb installed in a"
+                echo "container with the network cut, the engine ran with \`--mask model\`,"
+                echo "and every socket in the syscall trace was local."
+                ;;
+              *)
+                echo "**Not verified for this commit.** The offline job reports"
+                echo "\`$offline\`."
                 ;;
             esac
             echo
             echo "### Not done"
             echo
-            echo "macOS needs a CoreMediaIO Camera Extension, arm64 builds but has never"
-            echo "run, and the mask source is a synthetic ellipse until a segmentation"
-            echo "runtime is chosen."
+            echo "macOS needs a CoreMediaIO Camera Extension, and arm64 builds but has"
+            echo "never run. Recording is out of scope by choice, not missing. The"
+            echo "compositor runs on the CPU; GPU acceleration is issue #8."
           } > dist/RELEASE-NOTES.md
           cat dist/RELEASE-NOTES.md
 
