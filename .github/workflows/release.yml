@@ -26,8 +26,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 
-      - name: build engine
-        run: cargo build --release -p linucast-engine
+      - name: build the engine and the window
+        run: cargo build --release -p linucast-engine -p linucast-gui
 
       - name: unit tests must pass before anything is published
         run: cargo test --workspace
@@ -45,8 +45,15 @@ jobs:
         run: |
           ./packaging/debian/build-deb.sh \
             --engine target/release/linucast-engine \
+            --gui target/release/linucast-gui \
             --version "${{ steps.v.outputs.version }}" \
             --arch amd64 --out dist/out
+          # The package must carry the window: a release without it is a package
+          # that cannot do what the release notes describe.
+          dpkg-deb -c dist/out/linucast_*.deb | grep -q './usr/bin/linucast-gui' \
+            || { echo "::error::the .deb has no /usr/bin/linucast-gui"; exit 1; }
+          dpkg-deb -c dist/out/linucast_*.deb | grep -q './usr/bin/linucast$' \
+            || { echo "::error::the .deb has no /usr/bin/linucast"; exit 1; }
           cd dist/out && sha256sum ./*.deb > SHA256SUMS && cat SHA256SUMS
 
       - name: seed the pool with previously published packages
