@@ -238,8 +238,9 @@ linucast-engine --bench 300 --resolution 1280x720 --mode blur
   Debian and Ubuntu, `akmod-v4l2loopback` from RPM Fusion on Fedora
 - glibc 2.28 or newer
 - the package carries ONNX Runtime in `/usr/lib/linucast`, which is what the
-  person mask runs on; nothing else has to be installed for it. The `.deb` is
-  4.1 MB
+  person mask runs on; nothing else has to be installed for it. That library is
+  most of the package: the `.deb` is 14.7 MB (14,677,236 bytes), measured from
+  the package the CI builds
 
 ## Offline
 
@@ -283,26 +284,34 @@ Not done yet, and not claimed:
 
 ## Frame rate
 
-The engine holds the rate it is asked for. Measured on a CI runner with ffmpeg
-reading the virtual camera back: `--fps 30` delivers **30.1 frames per second**
-over ten seconds, and the engine's own line says 30.0. Before the pacing fix the
-same command delivered 59.9, because the frame clock was polled after the work
-and let a fast frame start the next one immediately.
+The engine holds the rate it is asked for, and the window does not cost the
+virtual camera anything measurable. Measured on a CI runner with ffmpeg reading
+the loopback device for ten seconds, `--fps 30`:
 
-What each part costs, release build, 1280x720 blur, on **one shared vCPU**:
+| configuration | frames ffmpeg read | frames per second | the app's own line |
+| --- | --- | --- | --- |
+| engine, no window | 300 | 30.0 | 30.0 |
+| window open | 238 | 23.8 | 23.7 |
+| window closed | 239 | 23.9 | 23.8 |
 
-| Path | Compositor | Frames per second |
-| --- | --- | --- |
-| `linucast-engine`, ellipse mask | 21.4 ms | 30.0 |
-| `linucast-engine`, person mask | 21.9 ms | 30.0 |
-| `linucast` window, person mask, window closed | 38.5 ms | 17.7 |
+Open and closed are the same number, which is what issue #7 asked for: the
+preview is not in the camera's path, and the window drops a frame rather than
+slowing the writer when it is busy. The absolute figure sits below 30 because
+the compositor takes 26 ms a frame on a shared runner, where the engine path
+holds 30.0. Two other runs of the same three configurations read 16.6 / 17.0 and
+25.1 / 25.3, so the open-versus-closed comparison is stable while the absolute
+number follows the machine. Before the pacing fix the same engine command
+delivered 59.9, because the frame clock was polled after the work and let a fast
+frame start the next one immediately.
 
-The window's own five-second line breaks a frame into mask, composite, sink and
-preview; on that runner the composite is the cost, and the preview (1.0 ms) and
-the sink (3.2 ms) are not. The compositor is parallelised with rayon, so on a
-desktop with four to sixteen cores it is well inside a 30 fps frame and the
-window holds the rate; **that is reasoned from the parallel design, not measured
-on a desktop, and this project does not present it as measured.**
+What a frame costs, release build, 1280x720 blur, on **one shared vCPU**: 21.4 ms
+with the ellipse mask, 21.9 ms with the person mask. The window's own five-second
+line breaks a frame into stages, and on the runner above they were mask 2.0 ms,
+composite 26.2 ms, sink 2.5 ms and preview 0.4 ms: the compositor is the cost,
+and the model is not. The compositor is parallelised with rayon, so on a desktop
+with four to sixteen cores it is well inside a 30 fps frame and the window holds
+the rate; **that is reasoned from the parallel design, not measured on a
+desktop, and this project does not present it as measured.**
 
 One thing worth knowing when you measure this yourself: `v4l2loopback` repeats
 the last frame for a consumer that asks for more than the writer supplies, so

@@ -89,7 +89,15 @@ docker run --rm --network none -v "$WORK:/pkg:ro" "$IMAGE" sh -c '
     strace -f -e trace=network -o /tmp/net.txt linucast-engine --source test \
         --sink file --sink-file /tmp/out.rgb --frames 30 --mask model || true
     echo "network syscalls: $(grep -c . /tmp/net.txt || echo 0)"
+    echo "NET-FAMILIES: $(grep -oE "AF_[A-Z0-9]+" /tmp/net.txt | sort | uniq -c | tr "\n" " ")"
     grep -E "socket|connect" /tmp/net.txt | head -5 || echo "none"
+    # A count on its own says nothing: AF_UNIX and AF_NETLINK are local. What
+    # must not appear is an internet socket.
+    if grep -qE "AF_INET|AF_INET6" /tmp/net.txt; then
+        echo "the engine opened an internet socket: this is not offline" >&2
+        grep -E "AF_INET|AF_INET6" /tmp/net.txt | head -5 >&2
+        exit 12
+    fi
     echo "::warning::offline: network syscalls during an engine run with the model: $(grep -c . /tmp/net.txt || echo 0)"
     echo "--- the window, headless, no network"
     xvfb-run -a -s "-screen 0 1280x800x24" timeout 20 linucast-gui --on --hidden \
@@ -124,6 +132,6 @@ echo "::warning::package: $name is $size bytes ($((size / 1024)) KB)"
 grep -E "^network syscalls:" /tmp/offline-step2.log | tail -1 | while IFS= read -r line; do
     echo "::warning::offline: $line"
 done
-grep -E "^(ONNX-CACHE|LDD|PAYLOAD|MASK):" /tmp/offline-step2.log | head -4 | while IFS= read -r line; do
+grep -E "^(ONNX-CACHE|LDD|PAYLOAD|MASK|NET-FAMILIES):" /tmp/offline-step2.log | head -5 | while IFS= read -r line; do
     echo "::warning::$(printf '%s' "$line" | cut -c1-300)"
 done
