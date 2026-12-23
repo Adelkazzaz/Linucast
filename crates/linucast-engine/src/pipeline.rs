@@ -135,6 +135,22 @@ where
         if opts.max_frames > 0 && report.frames_out >= opts.max_frames {
             break;
         }
+        // Wait for this frame's slot *before* doing the work. Waiting after it
+        // was a real defect: the clock advanced one interval per poll, so a
+        // frame that took half an interval left the loop free to start the next
+        // one straight away, and a 30 fps request produced 60 fps.
+        loop {
+            match clock.poll(Instant::now()) {
+                Tick::Wait(d) => std::thread::sleep(d),
+                Tick::OnTime => break,
+                Tick::Late { behind, skipped } => {
+                    log::debug!("behind by {:?}, skipped {skipped} frame slots", behind);
+                    report.dropped += skipped;
+                    report.dropped_late += skipped;
+                    break;
+                }
+            }
+        }
         let meta = match source.next_frame(&mut buf, opts.capture_timeout)? {
             Some(m) => m,
             None => {
@@ -216,16 +232,6 @@ where
                 ms,
                 compositor.coverage * 100.0
             );
-        }
-
-        match clock.poll(Instant::now()) {
-            Tick::Wait(d) => std::thread::sleep(d),
-            Tick::OnTime => {}
-            Tick::Late { behind, skipped } => {
-                log::debug!("behind by {:?}, skipped {skipped} frame slots", behind);
-                report.dropped += skipped;
-                report.dropped_late += skipped;
-            }
         }
     }
 
