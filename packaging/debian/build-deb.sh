@@ -45,10 +45,24 @@ install -Dm0755 "$HERE/linucast" "$STAGE/usr/bin/linucast"
 # runs on it. It goes in its own directory and the loader is told about it, so
 # nothing else on the system has to agree about versions.
 if [ -n "$ORT" ]; then
-    for lib in "$ORT"/libonnxruntime.so* "$ORT"/libonnxruntime_providers_shared.so; do
-        [ -e "$lib" ] || continue
-        install -Dm0755 "$lib" "$STAGE/usr/lib/linucast/$(basename "$lib")"
-    done
+    # One real file and the two names the loader asks for, not three copies of
+    # 34 MB. Stripped: the ONNX Runtime release carries its symbols, and a
+    # package that ships them is several times the size it needs to be for no
+    # benefit to anyone running it.
+    real=$(readlink -f "$ORT/libonnxruntime.so" 2>/dev/null || echo "$ORT/libonnxruntime.so")
+    if [ ! -f "$real" ]; then
+        echo "no libonnxruntime.so in $ORT, so the package would have no inference runtime" >&2
+        exit 4
+    fi
+    base=$(basename "$real")
+    install -Dm0755 "$real" "$STAGE/usr/lib/linucast/$base"
+    strip --strip-unneeded "$STAGE/usr/lib/linucast/$base" 2>/dev/null || true
+    ln -sf "$base" "$STAGE/usr/lib/linucast/libonnxruntime.so.1"
+    ln -sf "$base" "$STAGE/usr/lib/linucast/libonnxruntime.so"
+    if [ -f "$ORT/libonnxruntime_providers_shared.so" ]; then
+        install -Dm0755 "$ORT/libonnxruntime_providers_shared.so" \
+            "$STAGE/usr/lib/linucast/libonnxruntime_providers_shared.so"
+    fi
     mkdir -p "$STAGE/etc/ld.so.conf.d"
     printf '# Linucast: the ONNX Runtime build the package carries\n/usr/lib/linucast\n' \
         > "$STAGE/etc/ld.so.conf.d/linucast.conf"
@@ -113,5 +127,11 @@ install -Dm0755 "$HERE/prerm" "$STAGE/DEBIAN/prerm"
 mkdir -p "$OUT"
 DEB="$OUT/linucast_${VERSION}_${ARCH}.deb"
 dpkg-deb --root-owner-group --build "$STAGE" "$DEB" >/dev/null
+if [ -n "$ORT" ]; then
+    dpkg-deb -c "$DEB" | grep -q 'usr/lib/linucast/libonnxruntime.so.1' || {
+        echo "the package has no ONNX Runtime in it" >&2
+        exit 5
+    }
+fi
 echo "built $DEB"
 dpkg-deb --info "$DEB" | sed -n '1,12p'
