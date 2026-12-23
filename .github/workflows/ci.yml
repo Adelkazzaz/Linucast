@@ -2,7 +2,9 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    # Every branch: the measurement jobs below are the evidence a release is
+    # built on, and they have to be runnable on a branch before it is merged.
+    branches: ["**"]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -184,10 +186,6 @@ jobs:
     # be the same with the window open and with it closed. ffmpeg reads the
     # device as an independent consumer and counts frames; the engine and the
     # window each print their own rate as a second witness.
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      github.event_name == 'pull_request' ||
-      startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
