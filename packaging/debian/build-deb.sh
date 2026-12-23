@@ -11,6 +11,7 @@ set -eu
 ENGINE=""
 GUI=""
 ORT=""
+ORT_GIVEN=0
 VERSION="0.2.3"
 ARCH="amd64"
 OUT="dist/out"
@@ -19,7 +20,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --engine) ENGINE="$2"; shift 2 ;;
         --gui) GUI="$2"; shift 2 ;;
-        --ort) ORT="$2"; shift 2 ;;
+        --ort) ORT="$2"; ORT_GIVEN=1; shift 2 ;;
         --version) VERSION="$2"; shift 2 ;;
         --arch) ARCH="$2"; shift 2 ;;
         --out) OUT="$2"; shift 2 ;;
@@ -27,6 +28,18 @@ while [ $# -gt 0 ]; do
     esac
 done
 
+# The package is only a working package if it carries the inference runtime:
+# without it the person mask has nothing to run on and the window falls back to
+# the ellipse. An empty --ort was silently accepted once and produced a 4 MB
+# package that installed cleanly and could not segment anything.
+if [ "$ORT_GIVEN" -eq 0 ]; then
+    echo "--ort is required: the package must carry the ONNX Runtime it runs on" >&2
+    exit 2
+fi
+if [ -z "$ORT" ] || [ ! -d "$ORT" ]; then
+    echo "--ort was given as \"$ORT\", which is not a directory" >&2
+    exit 2
+fi
 [ -n "$ENGINE" ] || { echo "--engine is required" >&2; exit 2; }
 [ -x "$ENGINE" ] || { echo "not executable: $ENGINE" >&2; exit 2; }
 command -v dpkg-deb >/dev/null || { echo "dpkg-deb not found" >&2; exit 2; }
@@ -86,8 +99,6 @@ if [ -n "$ORT" ]; then
     if [ -f "$ORT/LICENSE" ]; then
         install -Dm0644 "$ORT/LICENSE" "$STAGE/usr/share/doc/linucast/onnxruntime-LICENSE"
     fi
-else
-    echo "warning: no --ort directory, so the package has no inference runtime" >&2
 fi
 install -Dm0644 "$ROOT/crates/linucast-infer/models/LICENSE-mediapipe.txt" \
     "$STAGE/usr/share/doc/linucast/segmentation-model-LICENSE"

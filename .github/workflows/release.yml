@@ -26,8 +26,28 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 
+      - uses: actions/cache@v4
+        with:
+          path: .ort
+          key: ort-1.32.0-v2-${{ runner.arch }}
+
+      - name: onnx runtime
+        # The segmentation model runs on ONNX Runtime. The build links against
+        # the pinned archive and the package carries the same library, so a
+        # released binary has nothing to download and nothing to find.
+        run: |
+          lib=$(sh ci/fetch-ort.sh .ort)
+          echo "ORT_LIB_LOCATION=$lib" >> "$GITHUB_ENV"
+          echo "ORT_PREFER_DYNAMIC_LINK=1" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$lib" >> "$GITHUB_ENV"
+          echo "::warning::ORT_LIB_LOCATION=$lib"
+
       - name: build the engine and the window
-        run: cargo build --release -p linucast-engine -p linucast-gui
+        # $ORIGIN is the binary's own directory, so the runpath is
+        # /usr/lib/linucast once the package is installed.
+        run: |
+          export RUSTFLAGS='-C link-arg=-Wl,-rpath,$ORIGIN/../lib/linucast'
+          cargo build --release -p linucast-engine -p linucast-gui
 
       - name: unit tests must pass before anything is published
         run: cargo test --workspace
@@ -43,11 +63,15 @@ jobs:
 
       - name: build .deb
         run: |
+          ORT_LIB="$PWD/.ort/lib"
           ./packaging/debian/build-deb.sh \
             --engine target/release/linucast-engine \
             --gui target/release/linucast-gui \
+            --ort "$ORT_LIB" \
             --version "${{ steps.v.outputs.version }}" \
             --arch amd64 --out dist/out
+          dpkg-deb -c dist/out/linucast_*.deb | grep -q 'usr/lib/linucast/libonnxruntime.so.1' \
+            || { echo "::error::the .deb carries no ONNX Runtime"; exit 1; }
           # The package must carry the window: a release without it is a package
           # that cannot do what the release notes describe.
           dpkg-deb -c dist/out/linucast_*.deb | grep -q './usr/bin/linucast-gui' \

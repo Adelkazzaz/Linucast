@@ -368,7 +368,11 @@ jobs:
         run: |
           export RUSTFLAGS='-C link-arg=-Wl,-rpath,$ORIGIN/../lib/linucast'
           cargo build --release -p linucast-engine -p linucast-gui
-          ORT_LIB="$PWD/.ort/lib" packaging/debian/build-deb.sh \
+          # Set first, on its own line: in `VAR=value command "$VAR"` the
+          # argument is expanded before the assignment applies, so --ort got an
+          # empty string and the package was built with no runtime in it.
+          ORT_LIB="$PWD/.ort/lib"
+          packaging/debian/build-deb.sh \
             --engine target/release/linucast-engine \
             --gui target/release/linucast-gui \
             --ort "$ORT_LIB" \
