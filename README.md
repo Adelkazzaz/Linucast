@@ -210,6 +210,14 @@ linucast-engine --bench 300 --resolution 1280x720 --mode blur
   Debian and Ubuntu, `akmod-v4l2loopback` from RPM Fusion on Fedora
 - glibc 2.28 or newer
 
+## Offline
+
+The program makes no network calls: no telemetry, no update check, no crash
+reporting, and nothing leaves the machine. Everything it needs at runtime is in
+the package. The one caveat is the install itself: `apt install ./linucast.deb`
+fetches the package's dependencies if they are missing, so a machine with no
+network at all needs those present already.
+
 ## Recording
 
 Recording is not part of this build, deliberately. The old Python version had a
