@@ -5,10 +5,11 @@ members = [
     "crates/linucast-v4l2",
     "crates/linucast-engine",
     "crates/linucast-infer",
+    "crates/linucast-gui",
 ]
 
 [workspace.package]
-version = "0.2.1"
+version = "0.2.2"
 edition = "2021"
 rust-version = "1.75"
 license = "Apache-2.0"

@@ -144,6 +144,15 @@ unsafe fn xioctl<T>(fd: RawFd, req: libc::c_ulong, arg: *mut T) -> io::Result<()
     }
 }
 
+/// Log a failed ioctl with the request name and the errno, so a log file says
+/// which call the kernel refused instead of only that the device was unhappy.
+fn log_ioctl_error(req: &str, e: &io::Error) {
+    log::debug!(
+        "ioctl {req} failed: {e} (errno {})",
+        e.raw_os_error().unwrap_or(0)
+    );
+}
+
 fn open_device(path: &str) -> Result<RawFd> {
     let c = CString::new(path).map_err(|_| Error::Device(format!("bad device path {path:?}")))?;
     let fd = unsafe {
@@ -308,7 +317,14 @@ fn request_and_map(fd: RawFd, buf_type: u32, count: u32) -> Result<Vec<MmapBuf>>
     req.count = count;
     req.type_ = buf_type;
     req.memory = V4L2_MEMORY_MMAP;
-    unsafe { xioctl(fd, VIDIOC_REQBUFS, &mut req) }.map_err(|e| Error::io("VIDIOC_REQBUFS", e))?;
+    unsafe { xioctl(fd, VIDIOC_REQBUFS, &mut req) }.map_err(|e| {
+        log_ioctl_error("VIDIOC_REQBUFS", &e);
+        Error::io("VIDIOC_REQBUFS", e)
+    })?;
+    log::debug!(
+        "{buf_type:#x}: asked for {count} buffers, driver granted {}",
+        req.count
+    );
     if req.count == 0 {
         return Err(Error::Device("driver allocated zero buffers".into()));
     }
@@ -318,8 +334,11 @@ fn request_and_map(fd: RawFd, buf_type: u32, count: u32) -> Result<Vec<MmapBuf>>
         b.index = index;
         b.type_ = buf_type;
         b.memory = V4L2_MEMORY_MMAP;
-        unsafe { xioctl(fd, VIDIOC_QUERYBUF, &mut b) }
-            .map_err(|e| Error::io("VIDIOC_QUERYBUF", e))?;
+        unsafe { xioctl(fd, VIDIOC_QUERYBUF, &mut b) }.map_err(|e| {
+            log_ioctl_error("VIDIOC_QUERYBUF", &e);
+            Error::io("VIDIOC_QUERYBUF", e)
+        })?;
+        log::trace!("buffer {index} mapped: {} bytes", b.length);
         let len = b.length as usize;
         let ptr = unsafe {
             libc::mmap(
@@ -448,14 +467,26 @@ impl V4l2Capture {
                 PixelFormat::Gray8,
             ],
         )?;
-        let _ = set_fps(fd, V4L2_BUF_TYPE_VIDEO_CAPTURE, want_fps);
+        if let Err(e) = set_fps(fd, V4L2_BUF_TYPE_VIDEO_CAPTURE, want_fps) {
+            log::debug!("VIDIOC_S_PARM (frame rate {want_fps}) refused: {e}");
+        }
         let bufs = request_and_map(fd, V4L2_BUF_TYPE_VIDEO_CAPTURE, 4)?;
         for i in 0..bufs.len() as u32 {
             qbuf(fd, V4L2_BUF_TYPE_VIDEO_CAPTURE, i, 0)
                 .map_err(|e| Error::io("VIDIOC_QBUF (initial)", e))?;
         }
-        stream(fd, V4L2_BUF_TYPE_VIDEO_CAPTURE, true)
-            .map_err(|e| Error::io("VIDIOC_STREAMON", e))?;
+        stream(fd, V4L2_BUF_TYPE_VIDEO_CAPTURE, true).map_err(|e| {
+            log_ioctl_error("VIDIOC_STREAMON (capture)", &e);
+            Error::io("VIDIOC_STREAMON", e)
+        })?;
+        log::info!(
+            "capture open: {path} \"{card}\" {}x{} {} stride {} at up to {want_fps} fps, {} buffers",
+            fmt.width,
+            fmt.height,
+            fmt.format.name(),
+            fmt.stride,
+            bufs.len()
+        );
         Ok(Self {
             fd,
             fmt,
@@ -484,9 +515,26 @@ impl V4l2Capture {
         }
         let b = match dqbuf(self.fd, V4L2_BUF_TYPE_VIDEO_CAPTURE) {
             Ok(b) => b,
-            Err(e) if e.raw_os_error() == Some(libc::EAGAIN) => return Ok(None),
-            Err(e) => return Err(Error::io("VIDIOC_DQBUF", e)),
+            Err(e) if e.raw_os_error() == Some(libc::EAGAIN) => {
+                log::trace!("capture VIDIOC_DQBUF: no frame ready (EAGAIN)");
+                return Ok(None);
+            }
+            Err(e) => {
+                log_ioctl_error("VIDIOC_DQBUF (capture)", &e);
+                return Err(Error::io("VIDIOC_DQBUF", e));
+            }
         };
+        log::trace!(
+            "capture dequeued buffer {} seq {} {} bytes{}",
+            b.index,
+            b.sequence,
+            b.bytesused,
+            if b.flags & V4L2_BUF_FLAG_ERROR != 0 {
+                " (flagged error)"
+            } else {
+                ""
+            }
+        );
         let index = b.index as usize;
         let used = (b.bytesused as usize).min(self.bufs[index].len);
         out.clear();
@@ -498,9 +546,14 @@ impl V4l2Capture {
             bytes: used,
             error: b.flags & V4L2_BUF_FLAG_ERROR != 0,
         };
-        qbuf(self.fd, V4L2_BUF_TYPE_VIDEO_CAPTURE, b.index, 0)
-            .map_err(|e| Error::io("VIDIOC_QBUF", e))?;
+        qbuf(self.fd, V4L2_BUF_TYPE_VIDEO_CAPTURE, b.index, 0).map_err(|e| {
+            log_ioctl_error("VIDIOC_QBUF (capture)", &e);
+            Error::io("VIDIOC_QBUF", e)
+        })?;
         self.frames += 1;
+        if self.frames == 1 {
+            log::info!("capture: first frame in (seq {})", meta.sequence);
+        }
         Ok(Some(meta))
     }
 }
@@ -633,23 +686,40 @@ impl V4l2Output {
                         }
                         if Instant::now() >= deadline {
                             self.drops += 1;
+                            log::debug!(
+                                "output: dropped frame {} - no room for it after {} ms",
+                                self.drops,
+                                WAIT_FOR_CONSUMER.as_millis()
+                            );
                             return Ok(WriteOutcome::Dropped);
                         }
                         std::thread::sleep(Duration::from_millis(5));
                     }
-                    Err(e) => return Err(Error::io("VIDIOC_DQBUF (output)", e)),
+                    Err(e) => {
+                        log_ioctl_error("VIDIOC_DQBUF (output)", &e);
+                        return Err(Error::io("VIDIOC_DQBUF (output)", e));
+                    }
                 }
             } else if Instant::now() >= deadline {
                 self.drops += 1;
+                log::debug!(
+                    "output: dropped frame {} - the device never became writable",
+                    self.drops
+                );
                 return Ok(WriteOutcome::Dropped);
             }
         };
         let index = b.index as usize;
         let n = data.len().min(self.bufs[index].len);
         self.bufs[index].as_mut_slice()[..n].copy_from_slice(&data[..n]);
-        qbuf(self.fd, V4L2_BUF_TYPE_VIDEO_OUTPUT, b.index, n as u32)
-            .map_err(|e| Error::io("VIDIOC_QBUF (output)", e))?;
+        qbuf(self.fd, V4L2_BUF_TYPE_VIDEO_OUTPUT, b.index, n as u32).map_err(|e| {
+            log_ioctl_error("VIDIOC_QBUF (output)", &e);
+            Error::io("VIDIOC_QBUF (output)", e)
+        })?;
         self.written += 1;
+        if self.written == 1 {
+            log::info!("output: first frame written to {}", self.path);
+        }
         Ok(WriteOutcome::Written)
     }
 }

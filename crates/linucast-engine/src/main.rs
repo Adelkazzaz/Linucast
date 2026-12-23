@@ -4,6 +4,7 @@
 //! camera (or the synthetic test pattern) in, the compositor in the middle, a
 //! v4l2loopback device (or a file, or a PNG dump) out.
 
+mod diag;
 mod pipeline;
 mod png_sink;
 
@@ -17,7 +18,7 @@ use linucast_core::compositor::{BackgroundMode, Compositor, CompositorConfig};
 use linucast_core::config::{parse_resolution, Config};
 use linucast_v4l2::{CaptureSource, FileSink, MemorySink, TestPattern, V4l2Capture, V4l2Output};
 
-use pipeline::{EllipseMask, MaskSource, NoMask, PipelineOptions};
+use pipeline::{CircleMask, EllipseMask, MaskSource, NoMask, PipelineOptions};
 
 #[derive(Parser, Debug)]
 #[command(
@@ -102,9 +103,13 @@ struct Args {
     #[arg(long, default_value_t = 0.5)]
     model_threshold: f32,
 
-    /// Mask source: none, ellipse, model
+    /// Mask source: none, circle, ellipse, model
     #[arg(long, default_value = "none")]
     mask: String,
+
+    /// Circle diameter as a fraction of the frame's short side, 0.2 to 1.0
+    #[arg(long, default_value_t = 1.0)]
+    mask_size: f32,
 
     /// Print the negotiated formats and exit
     #[arg(long)]
@@ -121,15 +126,59 @@ struct Args {
     /// Seconds between progress lines
     #[arg(long, default_value_t = 5)]
     stats_every: u64,
+
+    /// More detail in the log: -v for progress, -vv for every ioctl
+    #[arg(short = 'v', long, action = clap::ArgAction::Count)]
+    verbose: u8,
+
+    /// Write the log to this file instead of stderr
+    #[arg(long)]
+    log_file: Option<String>,
+
+    /// Print a pasteable report about this machine and exit
+    #[arg(long)]
+    diagnose: bool,
 }
 
 fn main() {
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
     let args = Args::parse();
+    init_logging(&args);
+    if args.diagnose {
+        print!("{}", diag::report(&args.input, &args.output));
+        return;
+    }
+    for line in diag::environment_lines(&args.input, &args.output) {
+        log::info!("env: {line}");
+    }
     if let Err(e) = run(args) {
         log::error!("{e:#}");
         std::process::exit(1);
     }
+}
+
+/// Quiet by default: a normal run prints its summary and any warning, nothing
+/// else. `-v` adds progress, `-vv` adds every ioctl, and RUST_LOG still wins.
+fn init_logging(args: &Args) {
+    let default = match args.verbose {
+        0 => "warn",
+        1 => "info",
+        2 => "debug",
+        _ => "trace",
+    };
+    let mut builder =
+        env_logger::Builder::from_env(env_logger::Env::default().default_filter_or(default));
+    builder.format_timestamp_millis();
+    if let Some(path) = &args.log_file {
+        match std::fs::File::create(path) {
+            Ok(f) => {
+                builder.target(env_logger::Target::Pipe(Box::new(f)));
+            }
+            Err(e) => {
+                eprintln!("cannot write the log to {path}: {e}; logging to stderr instead");
+            }
+        }
+    }
+    builder.init();
 }
 
 fn compositor_config(args: &Args, cfg: &Config) -> anyhow::Result<CompositorConfig> {
@@ -216,6 +265,7 @@ fn run(args: Args) -> anyhow::Result<()> {
     let mut masks: Box<dyn MaskSource> = match args.mask.as_str() {
         "none" => Box::new(NoMask),
         "ellipse" => Box::new(EllipseMask::new(64, 36)),
+        "circle" => Box::new(CircleMask::new(w, h, args.mask_size)),
         "model" => {
             let path = args
                 .model
@@ -228,7 +278,7 @@ fn run(args: Args) -> anyhow::Result<()> {
                  see docs/inference.md for the two runtime options"
             );
         }
-        other => anyhow::bail!("unknown --mask {other:?}; use none, ellipse or model"),
+        other => anyhow::bail!("unknown --mask {other:?}; use none, circle, ellipse or model"),
     };
 
     let opts = PipelineOptions {
@@ -408,9 +458,19 @@ fn load_rgb_image(path: &str) -> anyhow::Result<RgbImage> {
     let info = reader
         .next_frame(&mut buf)
         .map_err(|e| anyhow::anyhow!("decode {path}: {e}"))?;
+    // 16-bit PNGs are common (screenshots and gradients from image editors);
+    // take the high byte of each sample rather than tripling the buffer size.
+    let raw: Vec<u8> = if info.bit_depth == png::BitDepth::Sixteen {
+        buf[..info.buffer_size()]
+            .chunks_exact(2)
+            .map(|c| c[0])
+            .collect()
+    } else {
+        buf[..info.buffer_size()].to_vec()
+    };
     let data = match info.color_type {
-        png::ColorType::Rgb => buf[..info.buffer_size()].to_vec(),
-        png::ColorType::Rgba => buf[..info.buffer_size()]
+        png::ColorType::Rgb => raw,
+        png::ColorType::Rgba => raw
             .chunks_exact(4)
             .flat_map(|px| [px[0], px[1], px[2]])
             .collect(),

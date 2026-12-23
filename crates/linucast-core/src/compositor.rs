@@ -181,11 +181,15 @@ impl Compositor {
 
         // 2. alpha
         let t2 = Instant::now();
+        // No mask means nothing has been identified as the subject, so the whole
+        // frame is background and the effect covers all of it. Passing the frame
+        // through unchanged here made `--mask none --mode blur` a silent no-op,
+        // which is not what the word "blur" means to anyone.
+        let empty_mask;
         let mask = match mask {
             None => {
-                self.coverage = 1.0;
-                self.timing.mask_us = t2.duration_since(t1).as_micros() as u64;
-                return &self.work;
+                empty_mask = Mask::new(frame.width, frame.height);
+                &empty_mask
             }
             Some(m) => m,
         };
@@ -412,7 +416,15 @@ pub fn blur_rgb(img: &RgbImage, strength: u32) -> Vec<u8> {
             small[o + 2] = (sum[2] / n) as u8;
         }
     }
-    let r = ((strength as f32) / 6.0).round().clamp(1.0, 12.0) as usize;
+    // The radius follows the frame's short side, so the same strength blurs the
+    // same fraction of the picture at 480p and at 720p instead of half as much
+    // at the larger size. 0.12 puts the default strength (25) at roughly a
+    // twentieth of the short side, three passes deep: a background you can read
+    // through but cannot recognise.
+    let short = img.width.min(img.height) as f32;
+    let r = ((strength as f32 / 64.0) * (short / ds as f32) * 0.12)
+        .round()
+        .clamp(1.0, 48.0) as usize;
     box_blur(&mut small, lw, lh, 3, r);
     box_blur(&mut small, lw, lh, 3, r);
     box_blur(&mut small, lw, lh, 3, r);
@@ -483,11 +495,20 @@ mod tests {
     }
 
     #[test]
-    fn no_mask_passes_the_frame_through() {
-        let mut c = Compositor::new(CompositorConfig::default(), 32, 16);
+    fn no_mask_is_treated_as_no_subject() {
+        // Deliberate change: with no mask the whole frame is background, so the
+        // effect applies everywhere. This used to pass the frame through
+        // untouched, which made `--mask none --mode blur` a silent no-op.
+        let mut cfg = CompositorConfig::default();
+        cfg.mode = BackgroundMode::Remove;
+        let mut c = Compositor::new(cfg, 32, 16);
         let frame = checkerboard(32, 16, 4);
         let out = c.process(&frame, None, None, 1.0 / 30.0).clone();
-        assert_eq!(out.data, frame.data);
+        assert!(
+            out.data.iter().all(|v| *v == 0),
+            "expected the frame removed"
+        );
+        assert!(c.coverage < 0.01);
     }
 
     #[test]
@@ -541,6 +562,75 @@ mod tests {
         assert!(
             after < before * 0.2,
             "blur should flatten the checkerboard: {before} -> {after}"
+        );
+    }
+
+    /// A black-left, white-right frame: the cleanest way to see how wide the
+    /// blur smears an edge.
+    fn step_edge(w: u32, h: u32) -> RgbImage {
+        let mut img = RgbImage::new(w, h);
+        for y in 0..h {
+            for x in 0..w {
+                let v = if x < w / 2 { 0u8 } else { 255u8 };
+                let i = ((y * w + x) * 3) as usize;
+                img.data[i] = v;
+                img.data[i + 1] = v;
+                img.data[i + 2] = v;
+            }
+        }
+        img
+    }
+
+    /// Width in pixels of the 10%-to-90% transition across the middle row.
+    fn edge_width(img: &RgbImage) -> f32 {
+        let y = img.height / 2;
+        let row: Vec<u8> = (0..img.width)
+            .map(|x| img.data[((y * img.width + x) * 3) as usize])
+            .collect();
+        let lo = row.iter().position(|v| *v as f32 > 25.5).unwrap_or(0) as f32;
+        let hi = row
+            .iter()
+            .rposition(|v| (*v as f32) < 229.5)
+            .unwrap_or(row.len() - 1) as f32;
+        (hi - lo).max(1.0)
+    }
+
+    #[test]
+    fn no_mask_means_the_whole_frame_is_background() {
+        let mut cfg = CompositorConfig::default();
+        cfg.mode = BackgroundMode::Blur;
+        cfg.blur_strength = 30;
+        cfg.feather_radius = 0;
+        let mut c = Compositor::new(cfg, 64, 32);
+        let frame = checkerboard(64, 32, 2);
+        let before = variance(&frame);
+        let out = c.process(&frame, None, None, 1.0 / 30.0).clone();
+        let after = variance(&out);
+        assert!(
+            after < before * 0.2,
+            "no mask must blur the frame, not pass it through: {before} -> {after}"
+        );
+    }
+
+    #[test]
+    fn blur_strength_means_the_same_at_any_resolution() {
+        let small = RgbImage::from_rgb(640, 480, blur_rgb(&step_edge(640, 480), 25));
+        let large = RgbImage::from_rgb(1280, 720, blur_rgb(&step_edge(1280, 720), 25));
+        let small_rel = edge_width(&small) / 480.0;
+        let large_rel = edge_width(&large) / 720.0;
+        println!(
+            "edge width at strength 25: 640x480 {:.1} px ({:.2}% of the short side), \
+             1280x720 {:.1} px ({:.2}% of the short side)",
+            edge_width(&small),
+            small_rel * 100.0,
+            edge_width(&large),
+            large_rel * 100.0
+        );
+        let spread = (small_rel - large_rel).abs() / small_rel.max(large_rel);
+        assert!(
+            spread < 0.25,
+            "the same strength should blur the same fraction of the frame: \
+             480p {small_rel:.4} vs 720p {large_rel:.4} of the short side"
         );
     }
 
@@ -602,8 +692,11 @@ mod tests {
         let mut cfg = CompositorConfig::default();
         cfg.zoom = 2.0;
         let mut c = Compositor::new(cfg, 64, 32);
+        // a mask that says the whole frame is the subject, so this test is about
+        // where the crop samples, not about the effect
+        let mask = Mask::filled(8, 4, 255);
         let out = c
-            .process(&frame, None, Some((32.0, 16.0)), 1.0 / 30.0)
+            .process(&frame, Some(&mask), Some((32.0, 16.0)), 1.0 / 30.0)
             .clone();
         // zoom 2 about the centre: the crop is 32x16 starting at x=16, so the
         // output's left edge is frame x=15.75 (gradient 4/px) and the right edge

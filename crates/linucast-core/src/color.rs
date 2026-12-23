@@ -234,6 +234,29 @@ pub fn gray8_to_rgb(src: &[u8], stride: usize, width: u32, height: u32) -> RgbIm
 }
 
 /// Convert RGB24 into YUYV, which is what the loopback and its consumers want.
+/// Convert a composited RGB frame into the pixel format a sink negotiated.
+/// `None` means this build cannot write that format.
+pub fn to_sink_format(img: &RgbImage, format: PixelFormat) -> Option<Vec<u8>> {
+    match format {
+        PixelFormat::Rgb24 => Some(img.data.clone()),
+        PixelFormat::Yuyv => Some(rgb_to_yuyv(img)),
+        PixelFormat::Bgr24 => {
+            let mut out = img.data.clone();
+            for px in out.chunks_exact_mut(3) {
+                px.swap(0, 2);
+            }
+            Some(out)
+        }
+        PixelFormat::Gray8 => Some(
+            img.data
+                .chunks_exact(3)
+                .map(|px| ((px[0] as u16 * 77 + px[1] as u16 * 150 + px[2] as u16 * 29) >> 8) as u8)
+                .collect(),
+        ),
+        PixelFormat::Nv12 | PixelFormat::Mjpeg => None,
+    }
+}
+
 pub fn rgb_to_yuyv(img: &RgbImage) -> Vec<u8> {
     let w = img.width as usize;
     let h = img.height as usize;

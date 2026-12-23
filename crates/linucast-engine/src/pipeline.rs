@@ -70,6 +70,23 @@ impl MaskSource for EllipseMask {
     }
 }
 
+/// A circle: the subject inside a clean round crop, everything outside it filled
+/// the way the mode fills a background. Unlike the ellipse - which exists to make
+/// the compositor's work measurable in tests - this is a shape a person actually
+/// asks for, so it is a perfect circle centred in the frame, with the feathered
+/// edge coming from the compositor's own feather radius.
+pub use linucast_core::mask::CircleMask;
+
+impl MaskSource for CircleMask {
+    fn mask(&mut self, _frame: &RgbImage, _sequence: u64) -> Option<Mask> {
+        Some(self.build())
+    }
+
+    fn center(&mut self) -> Option<(f32, f32)> {
+        Some(CircleMask::center(self))
+    }
+}
+
 /// A mask from a real model, refreshed every `stride` frames. Between model
 /// runs the last mask is reused, which is the whole point of decoupling
 /// inference from the frame path: the camera keeps flowing at its own rate.
@@ -130,6 +147,10 @@ pub struct PipelineReport {
     pub frames_in: u64,
     pub frames_out: u64,
     pub dropped: u64,
+    /// Frames the virtual camera had no room for, so they were thrown away.
+    pub dropped_no_room: u64,
+    /// Frame slots missed because the loop fell behind its clock.
+    pub dropped_late: u64,
     pub errors: u64,
     pub elapsed: Duration,
     pub composite_ms_avg: f32,
@@ -148,10 +169,12 @@ impl PipelineReport {
 
     pub fn summary(&self) -> String {
         format!(
-            "frames in {} out {} dropped {} errors {} in {:.2}s ({:.1} fps) composite avg {:.2} ms p95 {:.2} ms coverage {:.0}%",
+            "frames in {} out {} dropped {} (no room {} / late {}) errors {} in {:.2}s ({:.1} fps) composite avg {:.2} ms p95 {:.2} ms coverage {:.0}%",
             self.frames_in,
             self.frames_out,
             self.dropped,
+            self.dropped_no_room,
+            self.dropped_late,
             self.errors,
             self.elapsed.as_secs_f32(),
             self.fps(),
@@ -163,10 +186,12 @@ impl PipelineReport {
 
     pub fn json(&self) -> String {
         format!(
-            "{{\"frames_in\":{},\"frames_out\":{},\"dropped\":{},\"errors\":{},\"seconds\":{:.3},\"fps\":{:.3},\"composite_ms_avg\":{:.3},\"composite_ms_p95\":{:.3},\"coverage\":{:.4}}}",
+            "{{\"frames_in\":{},\"frames_out\":{},\"dropped\":{},\"dropped_no_room\":{},\"dropped_late\":{},\"errors\":{},\"seconds\":{:.3},\"fps\":{:.3},\"composite_ms_avg\":{:.3},\"composite_ms_p95\":{:.3},\"coverage\":{:.4}}}",
             self.frames_in,
             self.frames_out,
             self.dropped,
+            self.dropped_no_room,
+            self.dropped_late,
             self.errors,
             self.elapsed.as_secs_f32(),
             self.fps(),
@@ -198,24 +223,7 @@ impl Default for PipelineOptions {
 
 /// Convert a composited RGB frame into whatever the sink negotiated.
 pub fn frame_for_sink(img: &RgbImage, format: PixelFormat) -> Option<Vec<u8>> {
-    match format {
-        PixelFormat::Rgb24 => Some(img.data.clone()),
-        PixelFormat::Yuyv => Some(linucast_core::color::rgb_to_yuyv(img)),
-        PixelFormat::Bgr24 => {
-            let mut out = img.data.clone();
-            for px in out.chunks_exact_mut(3) {
-                px.swap(0, 2);
-            }
-            Some(out)
-        }
-        PixelFormat::Gray8 => Some(
-            img.data
-                .chunks_exact(3)
-                .map(|px| ((px[0] as u16 * 77 + px[1] as u16 * 150 + px[2] as u16 * 29) >> 8) as u8)
-                .collect(),
-        ),
-        PixelFormat::Nv12 | PixelFormat::Mjpeg => None,
-    }
+    linucast_core::color::to_sink_format(img, format)
 }
 
 pub fn run<S, K, M>(
@@ -239,6 +247,8 @@ where
         frames_in: 0,
         frames_out: 0,
         dropped: 0,
+        dropped_no_room: 0,
+        dropped_late: 0,
         errors: 0,
         elapsed: Duration::ZERO,
         composite_ms_avg: 0.0,
@@ -305,7 +315,12 @@ where
                 WriteOutcome::Written => report.frames_out += 1,
                 WriteOutcome::Dropped => {
                     report.dropped += 1;
+                    report.dropped_no_room += 1;
                     report.frames_out += 1;
+                    log::debug!(
+                        "dropped: the virtual camera had no room for frame {}",
+                        report.frames_in
+                    );
                 }
             }
         } else {
@@ -338,6 +353,7 @@ where
             Tick::Late { behind, skipped } => {
                 log::debug!("behind by {:?}, skipped {skipped} frame slots", behind);
                 report.dropped += skipped;
+                report.dropped_late += skipped;
             }
         }
     }

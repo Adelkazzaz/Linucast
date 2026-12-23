@@ -420,3 +420,82 @@ mod tests {
         );
     }
 }
+
+/// A circular crop: the subject inside a circle, everything outside faded by
+/// the compositor's feather. Size is the diameter as a fraction of the frame's
+/// short side. The mask is built once and reused until the size changes.
+#[derive(Clone, Debug)]
+pub struct CircleMask {
+    width: u32,
+    height: u32,
+    size: f32,
+    mask: Option<Mask>,
+}
+
+impl CircleMask {
+    pub fn new(width: u32, height: u32, size: f32) -> Self {
+        Self {
+            width,
+            height,
+            size: size.clamp(0.2, 1.0),
+            mask: None,
+        }
+    }
+
+    /// Rebuild the mask, e.g. after the size changed in the interface.
+    pub fn set_size(&mut self, size: f32) {
+        let size = size.clamp(0.2, 1.0);
+        if (size - self.size).abs() > f32::EPSILON {
+            self.size = size;
+            self.mask = None;
+        }
+    }
+
+    pub fn size(&self) -> f32 {
+        self.size
+    }
+
+    /// The centre of the circle in frame pixels, where the subject is tracked.
+    pub fn center(&self) -> (f32, f32) {
+        (self.width as f32 * 0.5, self.height as f32 * 0.5)
+    }
+
+    /// The mask itself, built on first use and kept until the size changes.
+    pub fn build(&mut self) -> Mask {
+        if self.mask.is_none() {
+            let short = self.width.min(self.height) as f32;
+            let radius = (short * 0.5 * self.size).max(1.0);
+            self.mask = Some(Mask::ellipse(
+                self.width,
+                self.height,
+                self.width as f32 * 0.5,
+                self.height as f32 * 0.5,
+                radius,
+                radius,
+            ));
+        }
+        self.mask.clone().expect("mask was just built")
+    }
+}
+
+#[cfg(test)]
+mod circle_tests {
+    use super::*;
+
+    #[test]
+    fn the_centre_is_inside_and_the_corner_is_not() {
+        let mut m = CircleMask::new(64, 48, 0.8);
+        let mask = m.build();
+        assert!(mask.get(32, 24) > 200);
+        assert!(mask.get(0, 0) < 40);
+    }
+
+    #[test]
+    fn the_size_is_clamped_and_the_centre_is_the_frame_centre() {
+        let mut m = CircleMask::new(100, 60, 5.0);
+        assert_eq!(m.size(), 1.0);
+        m.set_size(0.1);
+        assert_eq!(m.size(), 0.2);
+        assert_eq!(m.center(), (50.0, 30.0));
+    }
+}
