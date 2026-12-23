@@ -27,7 +27,7 @@ fail() {
         ls -l "$DEV" 2>&1 | head -1
         v4l2-ctl -d "$DEV" --info 2>&1 | tr -s ' \n' ' ' | cut -c1-200
         echo
-        echo "engine log: $(grep -E 'output:|writing|ERROR' /tmp/linucast-engine.log 2>/dev/null | head -4 | tr '\n' ' ')"
+        echo "engine log: $(grep -E 'first frame written|output:|capture open|writing|ERROR|WARN' /tmp/linucast-engine.log 2>/dev/null | head -4 | tr '\n' ' ')"
     } > /tmp/diag.txt 2>&1
     echo "--- context ---"
     uname -r
@@ -52,14 +52,16 @@ for _ in $(seq 1 20); do [ -e "$DEV" ] && break; sleep 0.2; done
 [ -e "$DEV" ] || fail "$DEV never appeared"
 
 echo "-- starting the engine"
-"$ENGINE" --source test --sink v4l2 --output "$DEV" --resolution "$RES" \
+# -v so the log carries the progress lines this test asserts on: a normal run is
+# deliberately quiet, and the quiet default is what made the first tag run fail.
+"$ENGINE" -v --source test --sink v4l2 --output "$DEV" --resolution "$RES" \
           --mask ellipse --mode blur --feather 9 --frames $((FRAMES * 4)) \
           > /tmp/linucast-engine.log 2>&1 &
 ENGINE_PID=$!
 trap 'kill $ENGINE_PID 2>/dev/null; wait $ENGINE_PID 2>/dev/null' EXIT
 
 sleep 2
-grep -q "writing" /tmp/linucast-engine.log || { cat /tmp/linucast-engine.log; fail "engine did not open the device"; }
+grep -qE "writing|first frame written" /tmp/linucast-engine.log || { cat /tmp/linucast-engine.log; fail "engine did not open the device"; }
 
 echo "-- reading back with ffmpeg (independent consumer)"
 RAW=/tmp/linucast-readback.gray
