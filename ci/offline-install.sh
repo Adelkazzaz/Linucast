@@ -48,7 +48,7 @@ docker run --rm --network none -v "$WORK:/pkg:ro" "$IMAGE" sh -c '
     echo "--- what the package put on disk"
     dpkg -L linucast | grep -i onnx || echo "no onnxruntime file in the package"
     ls -l /usr/lib/linucast/ || true
-    echo "PAYLOAD: $(stat -c %s /usr/lib/linucast/libonnxruntime.so.1.32.0 2>/dev/null || echo missing) bytes of ONNX Runtime"
+    echo "PAYLOAD: $(stat -Lc %s /usr/lib/linucast/libonnxruntime.so.1 2>/dev/null || echo missing) bytes of ONNX Runtime"
     echo "ONNX-CACHE: $(ldconfig -p | grep -c onnxruntime || true) entries"
     ldconfig -p | grep -i onnxruntime || echo "ONNX-CACHE: nothing"
     echo "LDD: $(ldd /usr/bin/linucast-engine 2>&1 | tr -s " " | tr "\n" ";")"
@@ -82,8 +82,11 @@ docker run --rm --network none -v "$WORK:/pkg:ro" "$IMAGE" sh -c '
     xvfb-run -a -s "-screen 0 1280x800x24" timeout 20 linucast-gui --on --hidden \
         --input "Test pattern (no camera)" --output /dev/video10 2>&1 | head -8 || true
     echo "--- done"
-' 2>&1 | tee /tmp/offline-step2.log
+' > /tmp/offline-step2.log 2>&1
+# Not piped into tee: the pipeline status would be tee's, and a container that
+# failed its own checks would read as a pass.
 status=$?
+cat /tmp/offline-step2.log
 set -e
 if [ "$status" -ne 0 ]; then
     echo

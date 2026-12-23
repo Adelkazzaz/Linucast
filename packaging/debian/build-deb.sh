@@ -54,7 +54,6 @@ if [ -n "$ORT" ]; then
         echo "no libonnxruntime.so in $ORT, so the package would have no inference runtime" >&2
         exit 4
     fi
-    base=$(basename "$real")
     # A file with the right name and the wrong contents is the failure this
     # whole path exists to prevent: the package installs, the loader cannot use
     # it, and every check that only looked for the name passes. Refuse anything
@@ -64,10 +63,15 @@ if [ -n "$ORT" ]; then
         echo "$real is $size bytes, which is not an ONNX Runtime build" >&2
         exit 6
     fi
-    install -Dm0755 "$real" "$STAGE/usr/lib/linucast/$base"
-    strip --strip-unneeded "$STAGE/usr/lib/linucast/$base" 2>/dev/null || true
-    ln -sf "$base" "$STAGE/usr/lib/linucast/libonnxruntime.so.1"
-    ln -sf "$base" "$STAGE/usr/lib/linucast/libonnxruntime.so"
+    # The name the loader asks for is the library's SONAME, libonnxruntime.so.1,
+    # so that is the name the real file gets. Taking it from the basename of
+    # whatever path the caller passed is how a package came out with no library
+    # in it at all: the fetch script leaves a regular file called
+    # libonnxruntime.so, and symlinking that name to itself replaced the 34 MB
+    # file with a dangling link.
+    install -Dm0755 "$real" "$STAGE/usr/lib/linucast/libonnxruntime.so.1"
+    strip --strip-unneeded "$STAGE/usr/lib/linucast/libonnxruntime.so.1" 2>/dev/null || true
+    ln -sf libonnxruntime.so.1 "$STAGE/usr/lib/linucast/libonnxruntime.so"
     if [ -f "$ORT/libonnxruntime_providers_shared.so" ]; then
         install -Dm0755 "$ORT/libonnxruntime_providers_shared.so" \
             "$STAGE/usr/lib/linucast/libonnxruntime_providers_shared.so"
@@ -137,13 +141,23 @@ mkdir -p "$OUT"
 DEB="$OUT/linucast_${VERSION}_${ARCH}.deb"
 dpkg-deb --root-owner-group --build "$STAGE" "$DEB" >/dev/null
 if [ -n "$ORT" ]; then
-    dpkg-deb -c "$DEB" | grep -q 'usr/lib/linucast/libonnxruntime.so.1' || {
-        echo "the package has no ONNX Runtime in it" >&2
+    # Check the bytes in the built package, not the names in it: unpack it and
+    # stat the file the loader will open.
+    check=$(mktemp -d)
+    dpkg-deb -x "$DEB" "$check" || exit 5
+    lib="$check/usr/lib/linucast/libonnxruntime.so.1"
+    if [ ! -f "$lib" ]; then
+        echo "the package has no ONNX Runtime in it at $lib" >&2
+        rm -rf "$check"
         exit 5
-    }
-    dpkg-deb -c "$DEB" | grep 'usr/lib/linucast/libonnxruntime.so.1.32.0' \
-        | awk '{ if ($3 + 0 < 5000000) { print "the ONNX Runtime in the package is " $3 " bytes, not a real build" > "/dev/stderr"; exit 1 } }' \
-        || exit 7
+    fi
+    got=$(stat -c %s "$lib")
+    rm -rf "$check"
+    if [ "$got" -lt 5000000 ]; then
+        echo "the ONNX Runtime in the package is $got bytes, not a real build" >&2
+        exit 7
+    fi
+    echo "the package carries $got bytes of ONNX Runtime"
 fi
 echo "built $DEB"
 dpkg-deb --info "$DEB" | sed -n '1,12p'
