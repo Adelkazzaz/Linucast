@@ -33,7 +33,7 @@ jobs:
         # archive the release does, and an rpath so the binaries find it here
         # without LD_LIBRARY_PATH.
         run: |
-          lib=$(ci/fetch-ort.sh "$PWD/.ort")
+          lib=$(sh ci/fetch-ort.sh "$PWD/.ort")
           echo "ORT_LIB_LOCATION=$PWD/$lib" >> "$GITHUB_ENV"
           echo "ORT_PREFER_DYNAMIC_LINK=1" >> "$GITHUB_ENV"
           echo "RUSTFLAGS=-C link-arg=-Wl,-rpath,$PWD/$lib" >> "$GITHUB_ENV"
@@ -72,7 +72,7 @@ jobs:
         # archive the release does, and an rpath so the binaries find it here
         # without LD_LIBRARY_PATH.
         run: |
-          lib=$(ci/fetch-ort.sh "$PWD/.ort")
+          lib=$(sh ci/fetch-ort.sh "$PWD/.ort")
           echo "ORT_LIB_LOCATION=$PWD/$lib" >> "$GITHUB_ENV"
           echo "ORT_PREFER_DYNAMIC_LINK=1" >> "$GITHUB_ENV"
           echo "RUSTFLAGS=-C link-arg=-Wl,-rpath,$PWD/$lib" >> "$GITHUB_ENV"
@@ -201,7 +201,7 @@ jobs:
         # archive the release does, and an rpath so the binaries find it here
         # without LD_LIBRARY_PATH.
         run: |
-          lib=$(ci/fetch-ort.sh "$PWD/.ort")
+          lib=$(sh ci/fetch-ort.sh "$PWD/.ort")
           echo "ORT_LIB_LOCATION=$PWD/$lib" >> "$GITHUB_ENV"
           echo "ORT_PREFER_DYNAMIC_LINK=1" >> "$GITHUB_ENV"
           echo "RUSTFLAGS=-C link-arg=-Wl,-rpath,$PWD/$lib" >> "$GITHUB_ENV"
@@ -226,7 +226,7 @@ jobs:
       - name: measure
         run: |
           set -o pipefail
-          OUT=/dev/video10 ci/frame-rate.sh 2>&1 | tee /tmp/frame-rate.txt
+          OUT=/dev/video10 sh ci/frame-rate.sh 2>&1 | tee /tmp/frame-rate.txt
           {
             echo "### virtual camera frame rate"
             cat /tmp/frame-rate.txt
@@ -252,7 +252,7 @@ jobs:
         # archive the release does, and an rpath so the binaries find it here
         # without LD_LIBRARY_PATH.
         run: |
-          lib=$(ci/fetch-ort.sh "$PWD/.ort")
+          lib=$(sh ci/fetch-ort.sh "$PWD/.ort")
           echo "ORT_LIB_LOCATION=$PWD/$lib" >> "$GITHUB_ENV"
           echo "ORT_PREFER_DYNAMIC_LINK=1" >> "$GITHUB_ENV"
           echo "RUSTFLAGS=-C link-arg=-Wl,-rpath,$PWD/$lib" >> "$GITHUB_ENV"
@@ -271,7 +271,7 @@ jobs:
       - name: install and run offline
         run: |
           set -o pipefail
-          ci/offline-install.sh 2>&1 | tee /tmp/offline.txt
+          sh ci/offline-install.sh 2>&1 | tee /tmp/offline.txt
           {
             echo "### offline install"
             tail -60 /tmp/offline.txt
