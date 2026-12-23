@@ -361,7 +361,13 @@ jobs:
           tail -40 /tmp/build.log | emit
 
       - name: build the package
+        # The packaged binaries must find the library where the package puts it,
+        # not where this runner happens to keep it. $ORIGIN is the binary's own
+        # directory, so the rpath is /usr/lib/linucast once installed, and the
+        # loader does not need ldconfig to have run.
         run: |
+          export RUSTFLAGS='-C link-arg=-Wl,-rpath,$ORIGIN/../lib/linucast'
+          cargo build --release -p linucast-engine -p linucast-gui
           ORT_LIB="$PWD/.ort/lib" packaging/debian/build-deb.sh \
             --engine target/release/linucast-engine \
             --gui target/release/linucast-gui \
