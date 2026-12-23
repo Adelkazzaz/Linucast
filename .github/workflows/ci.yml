@@ -33,8 +33,10 @@ jobs:
         # archive the release does, and an rpath so the binaries find it here
         # without LD_LIBRARY_PATH.
         run: |
-          lib=$(sh ci/fetch-ort.sh "$PWD/.ort")
-          echo "ORT_LIB_LOCATION=$PWD/$lib" >> "$GITHUB_ENV"
+          lib=$(sh ci/fetch-ort.sh .ort)
+          echo "ORT_LIB_LOCATION=$lib" >> "$GITHUB_ENV"
+          echo "::warning::ORT_LIB_LOCATION=$lib"
+          ls -l "$lib" | head -5
           echo "ORT_PREFER_DYNAMIC_LINK=1" >> "$GITHUB_ENV"
           echo "RUSTFLAGS=-C link-arg=-Wl,-rpath,$PWD/$lib" >> "$GITHUB_ENV"
       - name: format
@@ -93,8 +95,10 @@ jobs:
         # archive the release does, and an rpath so the binaries find it here
         # without LD_LIBRARY_PATH.
         run: |
-          lib=$(sh ci/fetch-ort.sh "$PWD/.ort")
-          echo "ORT_LIB_LOCATION=$PWD/$lib" >> "$GITHUB_ENV"
+          lib=$(sh ci/fetch-ort.sh .ort)
+          echo "ORT_LIB_LOCATION=$lib" >> "$GITHUB_ENV"
+          echo "::warning::ORT_LIB_LOCATION=$lib"
+          ls -l "$lib" | head -5
           echo "ORT_PREFER_DYNAMIC_LINK=1" >> "$GITHUB_ENV"
           echo "RUSTFLAGS=-C link-arg=-Wl,-rpath,$PWD/$lib" >> "$GITHUB_ENV"
       - name: build release
@@ -222,8 +226,10 @@ jobs:
         # archive the release does, and an rpath so the binaries find it here
         # without LD_LIBRARY_PATH.
         run: |
-          lib=$(sh ci/fetch-ort.sh "$PWD/.ort")
-          echo "ORT_LIB_LOCATION=$PWD/$lib" >> "$GITHUB_ENV"
+          lib=$(sh ci/fetch-ort.sh .ort)
+          echo "ORT_LIB_LOCATION=$lib" >> "$GITHUB_ENV"
+          echo "::warning::ORT_LIB_LOCATION=$lib"
+          ls -l "$lib" | head -5
           echo "ORT_PREFER_DYNAMIC_LINK=1" >> "$GITHUB_ENV"
           echo "RUSTFLAGS=-C link-arg=-Wl,-rpath,$PWD/$lib" >> "$GITHUB_ENV"
 
@@ -287,8 +293,10 @@ jobs:
         # archive the release does, and an rpath so the binaries find it here
         # without LD_LIBRARY_PATH.
         run: |
-          lib=$(sh ci/fetch-ort.sh "$PWD/.ort")
-          echo "ORT_LIB_LOCATION=$PWD/$lib" >> "$GITHUB_ENV"
+          lib=$(sh ci/fetch-ort.sh .ort)
+          echo "ORT_LIB_LOCATION=$lib" >> "$GITHUB_ENV"
+          echo "::warning::ORT_LIB_LOCATION=$lib"
+          ls -l "$lib" | head -5
           echo "ORT_PREFER_DYNAMIC_LINK=1" >> "$GITHUB_ENV"
           echo "RUSTFLAGS=-C link-arg=-Wl,-rpath,$PWD/$lib" >> "$GITHUB_ENV"
 

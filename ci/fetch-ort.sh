@@ -19,8 +19,15 @@ case "$(uname -m)" in
     *) echo "no ONNX Runtime build pinned for $(uname -m)" >&2; exit 2 ;;
 esac
 
+# Always answer with an absolute path: the caller must not have to guess
+# whether the script was given a relative directory, and a cache hit and a
+# fresh fetch must return the same shape.
+abs_lib() {
+    (cd "$DEST/lib" && pwd)
+}
+
 if [ -f "$DEST/lib/libonnxruntime.so" ]; then
-    echo "$DEST/lib"
+    abs_lib
     exit 0
 fi
 
@@ -42,4 +49,14 @@ fi
 mkdir -p "$DEST"
 tar xzf "$tmp" -C "$DEST" --strip-components=1
 rm -f "$tmp"
-echo "$DEST/lib"
+# The tarball ships symlinks; replace them with the file they point at, so a
+# cached directory cannot be a chain of links into nothing.
+if [ -L "$DEST/lib/libonnxruntime.so" ]; then
+    real=$(readlink -f "$DEST/lib/libonnxruntime.so")
+    cp -f "$real" "$DEST/lib/libonnxruntime.so.tmp" && mv -f "$DEST/lib/libonnxruntime.so.tmp" "$DEST/lib/libonnxruntime.so"
+fi
+if [ ! -s "$DEST/lib/libonnxruntime.so" ]; then
+    echo "the ONNX Runtime archive did not produce lib/libonnxruntime.so" >&2
+    exit 4
+fi
+abs_lib
