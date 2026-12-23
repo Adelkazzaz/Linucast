@@ -1,0 +1,9 @@
+Linucast
+Copyright 2025-2026 Adel Kazzaz
+
+This product includes the MediaPipe Selfie Segmentation model, developed by
+Google and licensed under the Apache License, Version 2.0. Its source revision
+and hash are recorded in crates/linucast-infer/models/PROVENANCE.md.
+
+This product includes ONNX Runtime, Copyright (c) Microsoft Corporation,
+licensed under the MIT License.
