@@ -239,8 +239,9 @@ linucast-engine --bench 300 --resolution 1280x720 --mode blur
 - glibc 2.28 or newer
 - the package carries ONNX Runtime in `/usr/lib/linucast`, which is what the
   person mask runs on; nothing else has to be installed for it. That library is
-  most of the package: the `.deb` is 14.7 MB (14,677,236 bytes), measured from
-  the package the CI builds
+  most of the package: the `.deb` is 14.7 MB, measured from the package the CI
+  builds. The exact byte count moves by a few hundred between builds because the
+  changelog inside carries a timestamp: 14,677,526 bytes on the run of 8e6f526
 
 ## Offline
 
