@@ -26,7 +26,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: .ort
-          key: ort-1.32.0-${{ runner.arch }}
+          key: ort-1.32.0-v2-${{ runner.arch }}
       - name: onnx runtime
         # The segmentation model runs on ONNX Runtime, linked dynamically
         # against the copy the package ships. The build fetches the same pinned
@@ -90,7 +90,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: .ort
-          key: ort-1.32.0-${{ runner.arch }}
+          key: ort-1.32.0-v2-${{ runner.arch }}
       - name: onnx runtime
         # The segmentation model runs on ONNX Runtime, linked dynamically
         # against the copy the package ships. The build fetches the same pinned
@@ -223,7 +223,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: .ort
-          key: ort-1.32.0-${{ runner.arch }}
+          key: ort-1.32.0-v2-${{ runner.arch }}
       - name: onnx runtime
         # The segmentation model runs on ONNX Runtime, linked dynamically
         # against the copy the package ships. The build fetches the same pinned
@@ -327,7 +327,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: .ort
-          key: ort-1.32.0-${{ runner.arch }}
+          key: ort-1.32.0-v2-${{ runner.arch }}
       - name: onnx runtime
         # The segmentation model runs on ONNX Runtime, linked dynamically
         # against the copy the package ships. The build fetches the same pinned

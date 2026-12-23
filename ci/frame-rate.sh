@@ -7,12 +7,21 @@
 # number that has to hold is the first column: what a program on the other end
 # of the virtual camera actually receives.
 #
+# Two things this script learned the hard way, both of which turned a working
+# build into a failed measurement:
+#   - the loopback node with exclusive_caps=1 does not advertise capture until a
+#     producer has opened it, so ffmpeg fails at open until the app is writing;
+#     the script waits for that instead of guessing with a fixed sleep;
+#   - a writer that was killed a moment ago can leave the node in a state the
+#     next one cannot open, so the device is recreated between configurations
+#     and a configuration that read nothing is retried once.
+#
 # Needs: v4l2loopback loaded on $OUT, ffmpeg, xvfb-run.
 set -eu
 
 OUT=${OUT:-/dev/video10}
 SECONDS_TO_READ=${SECONDS_TO_READ:-10}
-WARMUP=${WARMUP:-4}
+SETTLE=${SETTLE:-1}
 RES=${RES:-1280x720}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 ENGINE="$ROOT/target/release/linucast-engine"
@@ -20,11 +29,6 @@ GUI="$ROOT/target/release/linucast-gui"
 
 bad=0
 
-# Each configuration starts from a device nobody is holding. A writer that was
-# killed a moment ago can leave the loopback node in a state the next one cannot
-# open, which is how the window-open configuration failed while the engine
-# before it passed. Recreating the device between configurations removes that
-# variable instead of leaving it in the measurement.
 reset_device() {
     if [ -e "$OUT" ] && v4l2-ctl -d "$OUT" --info >/dev/null 2>&1; then
         return 0
@@ -38,30 +42,88 @@ reset_device() {
     fi
 }
 
+# Wait until a consumer can actually open the device, which only happens once
+# the app has opened it for writing. Fails if the app dies first.
+wait_for_producer() {
+    pid=$1
+    i=0
+    while [ "$i" -lt 40 ]; do
+        if ! kill -0 "$pid" 2>/dev/null; then
+            return 2
+        fi
+        if timeout 3 ffmpeg -hide_banner -loglevel error -f v4l2 -i "$OUT" \
+            -frames:v 1 -f null - >/dev/null 2>&1; then
+            return 0
+        fi
+        i=$((i + 1))
+        sleep 1
+    done
+    return 1
+}
+
+cleanup_app() {
+    kill "$1" 2>/dev/null || true
+    wait "$1" 2>/dev/null || true
+    # xvfb-run is the process we started; the app is its child.
+    pkill -f "$(basename "$GUI")" 2>/dev/null || true
+    pkill -f "$(basename "$ENGINE")" 2>/dev/null || true
+    sleep 1
+}
+
+# One attempt at one configuration. Sets frames, fps, app_fps.
+attempt() {
+    label=$1
+    shift
+    app_log="/tmp/frame-rate-$label.log"
+    ff_log="/tmp/frame-rate-$label.ffmpeg.log"
+    : >"$app_log"
+    : >"$ff_log"
+    if [ ! -e "$OUT" ]; then
+        echo "::error::$label: $OUT is not there before this configuration started"
+        frames=0
+        return 0
+    fi
+    "$@" >>"$app_log" 2>&1 &
+    pid=$!
+    wait_for_producer "$pid"
+    ready=$?
+    if [ "$ready" -ne 0 ]; then
+        if [ "$ready" -eq 2 ]; then
+            echo "::warning::$label: the app exited before it opened $OUT"
+        else
+            echo "::warning::$label: $OUT never accepted a consumer within 40s"
+        fi
+        frames=0
+        cleanup_app "$pid"
+        return 0
+    fi
+    sleep "$SETTLE"
+    ffmpeg -hide_banner -loglevel info -f v4l2 -i "$OUT" -t "$SECONDS_TO_READ" -f null - \
+        >/dev/null 2>"$ff_log" || true
+    cleanup_app "$pid"
+    frames=$(grep -oE 'frame=[ ]*[0-9]+' "$ff_log" | tail -1 | grep -oE '[0-9]+' || true)
+    [ -n "${frames:-}" ] || frames=0
+    return 0
+}
+
 measure() {
     label=$1
     shift
-    if [ ! -e "$OUT" ]; then
-        echo "::error::$label: $OUT is not there before this configuration started"
-        bad=1
-        return 0
-    fi
-    app_log="/tmp/frame-rate-$label.log"
-    ff_log="/tmp/frame-rate-$label.ffmpeg.log"
-    "$@" >"$app_log" 2>&1 &
-    pid=$!
-    sleep "$WARMUP"
-    ffmpeg -hide_banner -loglevel info -f v4l2 -i "$OUT" -t "$SECONDS_TO_READ" -f null - \
-        >/dev/null 2>"$ff_log" || true
-    kill "$pid" 2>/dev/null || true
-    wait "$pid" 2>/dev/null || true
-    sleep 1
-    frames=$(grep -oE 'frame=[ ]*[0-9]+' "$ff_log" | tail -1 | grep -oE '[0-9]+' || true)
-    [ -n "${frames:-}" ] || frames=0
+    tries=0
+    while [ "$tries" -lt 2 ]; do
+        tries=$((tries + 1))
+        reset_device
+        attempt "$label" "$@"
+        [ "$frames" -gt 0 ] && break
+        if [ "$tries" -lt 2 ]; then
+            echo "::warning::$label: nothing arrived on attempt $tries; recreating the device and trying once more"
+            cleanup_app 0
+        fi
+    done
     fps=$(awk -v f="$frames" -v s="$SECONDS_TO_READ" 'BEGIN{printf "%.1f", f/s}')
+    app_log="/tmp/frame-rate-$label.log"
     app_fps=$(grep -oE '[0-9.]+ fps' "$app_log" | tail -1 | grep -oE '^[0-9.]+' || true)
     [ -n "${app_fps:-}" ] || app_fps="not printed"
-    # The window prints where its milliseconds went; carry that into the run.
     grep -E "ms per frame" "$app_log" | tail -1 | while IFS= read -r line; do
         echo "::warning::$label stages: $line"
     done
@@ -74,7 +136,7 @@ measure() {
         # only place that is readable without a token.
         bad=1
         echo "::error::$label: ffmpeg read no frames. ffmpeg said:"
-        tail -6 "$ff_log" | while IFS= read -r line; do
+        tail -6 "/tmp/frame-rate-$label.ffmpeg.log" | while IFS= read -r line; do
             [ -z "$line" ] && continue
             echo "::error::  $line"
         done
@@ -92,10 +154,8 @@ echo "| configuration | frames ffmpeg read in ${SECONDS_TO_READ}s | frames per s
 echo "| --- | --- | --- | --- |"
 measure "engine, no window" "$ENGINE" -v --source test --sink v4l2 --output "$OUT" \
     --resolution "$RES" --fps 30 --mask ellipse --mode blur
-reset_device
 measure "window open" xvfb-run -a -s "-screen 0 1400x900x24" "$GUI" --on \
     --input "Test pattern (no camera)" --output "$OUT" --resolution "$RES"
-reset_device
 measure "window closed" xvfb-run -a -s "-screen 0 1400x900x24" "$GUI" --on --hidden \
     --input "Test pattern (no camera)" --output "$OUT" --resolution "$RES"
 

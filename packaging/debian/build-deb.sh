@@ -55,6 +55,15 @@ if [ -n "$ORT" ]; then
         exit 4
     fi
     base=$(basename "$real")
+    # A file with the right name and the wrong contents is the failure this
+    # whole path exists to prevent: the package installs, the loader cannot use
+    # it, and every check that only looked for the name passes. Refuse anything
+    # that is not the size of a real ONNX Runtime build.
+    size=$(stat -c %s "$real" 2>/dev/null || echo 0)
+    if [ "$size" -lt 5000000 ]; then
+        echo "$real is $size bytes, which is not an ONNX Runtime build" >&2
+        exit 6
+    fi
     install -Dm0755 "$real" "$STAGE/usr/lib/linucast/$base"
     strip --strip-unneeded "$STAGE/usr/lib/linucast/$base" 2>/dev/null || true
     ln -sf "$base" "$STAGE/usr/lib/linucast/libonnxruntime.so.1"
@@ -132,6 +141,9 @@ if [ -n "$ORT" ]; then
         echo "the package has no ONNX Runtime in it" >&2
         exit 5
     }
+    dpkg-deb -c "$DEB" | grep 'usr/lib/linucast/libonnxruntime.so.1.32.0' \
+        | awk '{ if ($3 + 0 < 5000000) { print "the ONNX Runtime in the package is " $3 " bytes, not a real build" > "/dev/stderr"; exit 1 } }' \
+        || exit 7
 fi
 echo "built $DEB"
 dpkg-deb --info "$DEB" | sed -n '1,12p'

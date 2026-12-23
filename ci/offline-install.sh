@@ -45,14 +45,33 @@ docker run --rm --network none -v "$WORK:/pkg:ro" "$IMAGE" sh -c '
         || DEBIAN_FRONTEND=noninteractive dpkg -i /pkg/*.deb
     echo "--- installed"
     dpkg -s linucast | sed -n "1,6p"
+    echo "--- what the package put on disk"
+    dpkg -L linucast | grep -i onnx || echo "no onnxruntime file in the package"
+    ls -l /usr/lib/linucast/ || true
+    echo "PAYLOAD: $(stat -c %s /usr/lib/linucast/libonnxruntime.so.1.32.0 2>/dev/null || echo missing) bytes of ONNX Runtime"
     echo "ONNX-CACHE: $(ldconfig -p | grep -c onnxruntime || true) entries"
     ldconfig -p | grep -i onnxruntime || echo "ONNX-CACHE: nothing"
     echo "LDD: $(ldd /usr/bin/linucast-engine 2>&1 | tr -s " " | tr "\n" ";")"
+    # The engine links against ONNX Runtime at load time. If the loader cannot
+    # find it, nothing below is a measurement of the model, so stop here and say
+    # so instead of letting a fallback make the job green.
+    if ldd /usr/bin/linucast-engine 2>&1 | grep -q "libonnxruntime.*not found"; then
+        echo "the installed engine cannot find its inference runtime" >&2
+        exit 9
+    fi
     echo "--- engine, with the segmentation model, no network"
     linucast-engine --version
     linucast-engine --source test --sink png --png-dir /tmp/frames --frames 20 \
-        --mask model --mode blur -v 2>&1 | tail -5
+        --mask model --mode blur -v 2>&1 | tee /tmp/model-run.log | tail -5
     ls /tmp/frames | head -3
+    # "mask source:" with the model name, and no fallback warning: that is what
+    # separates "the model ran from the package" from "the ellipse did".
+    grep -i "mask source:" /tmp/model-run.log || { echo "the engine never said which mask it used" >&2; exit 10; }
+    if grep -qi "using the ellipse instead" /tmp/model-run.log; then
+        echo "the model did not answer and the ellipse was used: the package is not proven" >&2
+        exit 11
+    fi
+    echo "MASK: $(grep -i "mask source:" /tmp/model-run.log | tail -1)"
     echo "--- the engine under strace: any socket at all?"
     strace -f -e trace=network -o /tmp/net.txt linucast-engine --source test \
         --sink file --sink-file /tmp/out.rgb --frames 30 --mask model || true
@@ -87,6 +106,6 @@ echo "::warning::package: $name is $size bytes ($((size / 1024)) KB)"
 grep -E "^network syscalls:" /tmp/offline-step2.log | tail -1 | while IFS= read -r line; do
     echo "::warning::offline: $line"
 done
-grep -E "^(ONNX-CACHE|LDD):" /tmp/offline-step2.log | head -3 | while IFS= read -r line; do
+grep -E "^(ONNX-CACHE|LDD|PAYLOAD|MASK):" /tmp/offline-step2.log | head -4 | while IFS= read -r line; do
     echo "::warning::$(printf '%s' "$line" | cut -c1-300)"
 done
