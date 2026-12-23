@@ -8,24 +8,24 @@ Codename: stable
 Architectures: amd64
 Components: main
 Description: Linucast virtual camera packages
-Date: Wed, 23 Dec 2026 06:11:21 +0000
+Date: Wed, 23 Dec 2026 13:37:53 +0000
 MD5Sum:
- 4bd65e3e7fe74fec672cbfcc60c68625             1066 main/binary-amd64/Packages
- 79ac06f33377b535149421b308033e22              705 main/binary-amd64/Packages.gz
+ 885e7f7d31caa951dc3a643df5e954ea             1348 main/binary-amd64/Packages
+ 903bdf39cd5bb951ce25982d75d80bc0              846 main/binary-amd64/Packages.gz
 SHA256:
- 3b6ccb423c07265a43b7cda86cd30ea2ba9fad5fdfd272f6fabf46adf2deb96a             1066 main/binary-amd64/Packages
- 62b8a96671f2fdd4158f86aca17fbfcc48fd746e03bc37c44b315f076ad3adf1              705 main/binary-amd64/Packages.gz
+ b47a635106dd2f1c6cc96e27f5d97718442f07e059bc8baa23a09124de6d07e7             1348 main/binary-amd64/Packages
+ fc52dbe84d26d5734155ba96bdb7816bc5266309b9f0ed9dc2c9f4c9e3fb79da              846 main/binary-amd64/Packages.gz
 -----BEGIN PGP SIGNATURE-----
 
-iQGzBAEBCgAdFiEEa1tW3xMeD+lcE7DHEq18psuGItwFAmsrZgkACgkQEq18psuG
-ItxKqAv6A0/4CVDi/jz4y2rU40A74hxUMEvJpLFZPo0l0dIa0YdU8TGA4l9lPxBI
-AAGu2+0KZrVdA1sIxeOrHSikaOujHqbfsm/ZnD5r34f9/XysO5tjjr4vwXNBb8uz
-58gr0F5vfk7FBrlOyjwfgDDxT6JWhSl4p+llhA049Wn9cXgE4B+2+VzhLAsn9yO4
-gaXxvmsuIM3IfZen2qtPxXm7nhcp+5Pnx2XKhytLh4hpeZVz+CGN78YsPt8wdTOB
-MPaHsWa7VCicDRdEHTiDlroFLqJXhULrMhip0Ua2iI2cmVePYG5A4m+GySkwof8z
-YBxCS8E02zLJ2S52rWcYGPw475v0vQiE5EQ11B6gnn5XKNLhBUmi4qC9YRiZeJr3
-GaCklaUwvOcBtY5i6uTMVMlNcNew/lQfWtBoyVQTxDbLoLLvwH9rdQmwlZEQtWsS
-8m8yCpQOUHUgbCG4l5cEsU4b76++OLYMml7voISvjfioPVztW4w0Hj6zZ+dNDBry
-PxC0iWVK
-=mrID
+iQGzBAEBCgAdFiEEa1tW3xMeD+lcE7DHEq18psuGItwFAmsrzrEACgkQEq18psuG
+ItztNgwAlqITb5A41tNV4tzV5vB1WMMdAJ6OnMeC3bgkHCDwBWlSAL1b0G24kE11
+umc1vgRP62CFxsLswXM2PIuam7jYIPNqNFfvxrOiCc+Cdx1ZpPwLjr6fbx9lBFhW
+TVsoz+luy0IITsRJ2CZab9mu4niA52nGBzIIhXBiqt5JqH+OAEeenwlDc9KnYw2x
+OLw9yDohjRtCWe/9ca/MADnyYR8CGB87rryvbezLJLshHV3TUjgz4rq1rlzt3u7p
+ISmqRt1RDONcf50WtJEJ23ISgezlfGUyMdf4Xnz0CBbhVgv7kpMAGAHPw69OyO4W
+SNyns5I9L6F6u9Zx7EgJXJ906XKevFmKvXvkRr3oJnyAoifCtfGvR4fuQpckGXBj
+w7xm+Cr9dHb3znjc9UVO7PHfCjQfAs4+XSiE3ftn/g8XRlczEhK1qgws7gcdZWIi
+48lcX9sAxswwrB2yxsUQB6Q90NXIKoNy8E29kxOFyrMTo2hTjh253eaojAcKwKAK
+yR2sBBdY
+=pjVM
 -----END PGP SIGNATURE-----
