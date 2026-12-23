@@ -56,6 +56,7 @@ docker run --rm --network none -v "$WORK:/pkg:ro" "$IMAGE" sh -c '
         --sink file --sink-file /tmp/out.rgb --frames 30 --mask model || true
     echo "network syscalls: $(grep -c . /tmp/net.txt || echo 0)"
     grep -E "socket|connect" /tmp/net.txt | head -5 || echo "none"
+    echo "::warning::offline: network syscalls during an engine run with the model: $(grep -c . /tmp/net.txt || echo 0)"
     echo "--- the window, headless, no network"
     xvfb-run -a -s "-screen 0 1280x800x24" timeout 20 linucast-gui --on --hidden \
         --input "Test pattern (no camera)" --output /dev/video10 2>&1 | head -8 || true

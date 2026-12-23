@@ -18,6 +18,8 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 ENGINE="$ROOT/target/release/linucast-engine"
 GUI="$ROOT/target/release/linucast-gui"
 
+bad=0
+
 measure() {
     label=$1
     shift
@@ -39,6 +41,21 @@ measure() {
     # Also as an annotation: a check-run annotation is readable without a token,
     # the job log is not, and these four numbers are the whole point of the job.
     echo "::warning::frame rate, $label: ffmpeg read $frames frames in ${SECONDS_TO_READ}s ($fps fps), the app says $app_fps fps"
+    if [ "$frames" -eq 0 ]; then
+        # A measurement that measured nothing is not a pass. Say why, in the
+        # only place that is readable without a token.
+        bad=1
+        echo "::error::$label: ffmpeg read no frames. ffmpeg said:"
+        tail -6 "$ff_log" | while IFS= read -r line; do
+            [ -z "$line" ] && continue
+            echo "::error::  $line"
+        done
+        echo "::error::$label: the app said:"
+        tail -8 "$app_log" | while IFS= read -r line; do
+            [ -z "$line" ] && continue
+            echo "::error::  $line"
+        done
+    fi
 }
 
 echo "| configuration | frames ffmpeg read in ${SECONDS_TO_READ}s | frames per second | the app's own line |"
@@ -51,4 +68,10 @@ measure "window closed" xvfb-run -a -s "-screen 0 1400x900x24" "$GUI" --on --hid
     --input "Test pattern (no camera)" --output "$OUT" --resolution "$RES"
 
 echo
+echo "device: $(ls -l "$OUT" 2>&1)"
+v4l2-ctl --list-devices 2>&1 | head -6 || true
 echo "logs: /tmp/frame-rate-*.log and /tmp/frame-rate-*.ffmpeg.log"
+if [ "$bad" -ne 0 ]; then
+    echo "at least one configuration read no frames: this is not a measurement" >&2
+    exit 1
+fi
