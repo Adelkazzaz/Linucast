@@ -91,7 +91,7 @@ struct Args {
     #[arg(long, default_value_t = 0)]
     frames: u64,
 
-    /// ONNX segmentation model for --mask model
+    /// A different ONNX segmentation model for --mask model (default: the one in the package)
     #[arg(long)]
     model: Option<String>,
 
@@ -267,16 +267,14 @@ fn run(args: Args) -> anyhow::Result<()> {
         "ellipse" => Box::new(EllipseMask::new(64, 36)),
         "circle" => Box::new(CircleMask::new(w, h, args.mask_size)),
         "model" => {
-            let path = args
-                .model
-                .clone()
-                .ok_or_else(|| anyhow::anyhow!("--mask model needs --model <path>"))?;
-            // No backend is compiled in yet, so this is where a real loader goes.
-            // Saying so plainly beats starting and producing a frozen frame.
-            anyhow::bail!(
-                "no inference backend is compiled into this build, so {path} cannot be loaded yet; \
-                 see docs/inference.md for the two runtime options"
-            );
+            // The model that ships in the package is the default: nothing is
+            // downloaded and no file has to be found. --model overrides it.
+            let segmenter = match args.model.as_deref() {
+                Some(path) => linucast_infer::segmenter_from_path(Path::new(path))?,
+                None => linucast_infer::embedded_segmenter()?,
+            };
+            log::info!("mask source: {}", segmenter.name());
+            Box::new(ModelMask::new(segmenter, args.model_stride))
         }
         other => anyhow::bail!("unknown --mask {other:?}; use none, circle, ellipse or model"),
     };

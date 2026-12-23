@@ -1,0 +1,62 @@
+#!/bin/sh
+# Prove the package installs and runs on a machine with no network.
+#
+# Two containers on one clean base:
+#   1. with the network, install everything the package depends on, and nothing
+#      else, then snapshot it;
+#   2. from that snapshot with the network cut, install the .deb from the file,
+#      run both binaries and use them.
+#
+# Step 2 is the claim. If it cannot pass, that is the answer: the install needs
+# the network, and this script says so instead of hiding it.
+set -eu
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+DEB=${DEB:-$(ls "$ROOT"/dist/out/linucast_*.deb | head -1)}
+BASE=${BASE:-ubuntu:24.04}
+IMAGE=linucast-offline:local
+WORK=$(mktemp -d)
+cp "$DEB" "$WORK/"
+trap 'rm -rf "$WORK"' EXIT
+name=$(basename "$DEB")
+echo "package: $name ($(stat -c %s "$DEB") bytes)"
+
+deps=$(dpkg-deb -f "$DEB" Depends | sed 's/([^)]*)//g' | tr ',' ' ')
+echo "declared dependencies: $deps"
+
+echo
+echo "== step 1: a clean base with the network, dependencies only"
+cat > "$WORK/Dockerfile" <<EOF
+FROM $BASE
+RUN apt-get update -qq \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $deps xvfb strace ffmpeg \
+ && apt-get clean && rm -rf /var/lib/apt/lists/*
+EOF
+docker build -q -t "$IMAGE" "$WORK" >/dev/null
+echo "the dependency-only image is built: $IMAGE"
+
+echo
+echo "== step 2: the same base, network cut, install from the file and use it"
+docker run --rm --network none -v "$WORK:/pkg:ro" "$IMAGE" sh -c '
+    set -eux
+    apt-get update -qq 2>/dev/null || echo "no network: apt update skipped, as expected"
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends /pkg/*.deb \
+        || DEBIAN_FRONTEND=noninteractive dpkg -i /pkg/*.deb
+    echo "--- installed"
+    dpkg -s linucast | sed -n "1,6p"
+    ldd /usr/bin/linucast-engine || true
+    echo "--- engine, with the segmentation model, no network"
+    linucast-engine --version
+    linucast-engine --source test --sink png --png-dir /tmp/frames --frames 20 \
+        --mask model --mode blur -v 2>&1 | tail -5
+    ls /tmp/frames | head -3
+    echo "--- the engine under strace: any socket at all?"
+    strace -f -e trace=network -o /tmp/net.txt linucast-engine --source test \
+        --sink file --sink-file /tmp/out.rgb --frames 30 --mask model || true
+    echo "network syscalls: $(grep -c . /tmp/net.txt || echo 0)"
+    grep -E "socket|connect" /tmp/net.txt | head -5 || echo "none"
+    echo "--- the window, headless, no network"
+    xvfb-run -a -s "-screen 0 1280x800x24" timeout 20 linucast-gui --on --hidden \
+        --input "Test pattern (no camera)" --output /dev/video10 2>&1 | head -8 || true
+    echo "--- done"
+'

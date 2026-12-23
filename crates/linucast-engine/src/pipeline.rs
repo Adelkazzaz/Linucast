@@ -5,142 +5,15 @@ use std::time::{Duration, Instant};
 
 use linucast_core::compositor::Compositor;
 use linucast_core::pacing::{FrameClock, Tick};
-use linucast_core::{Mask, PixelFormat, RgbImage};
+use linucast_core::{PixelFormat, RgbImage};
 use linucast_v4l2::{CaptureSource, FrameSink, WriteOutcome};
 
-/// Where the alpha comes from. Stage one ships the synthetic provider; the
-/// inference provider (ONNX or MediaPipe) plugs in here without touching the
-/// loop.
-pub trait MaskSource {
-    fn mask(&mut self, frame: &RgbImage, sequence: u64) -> Option<Mask>;
-    fn center(&mut self) -> Option<(f32, f32)>;
-}
-
-/// No segmentation: the frame passes through untouched.
-pub struct NoMask;
-
-impl MaskSource for NoMask {
-    fn mask(&mut self, _frame: &RgbImage, _sequence: u64) -> Option<Mask> {
-        None
-    }
-    fn center(&mut self) -> Option<(f32, f32)> {
-        None
-    }
-}
-
-/// A static ellipse, used for the device test and for `--mask ellipse`. It makes
-/// the compositor's work measurable: the middle stays sharp, the corners blur.
-pub struct EllipseMask {
-    width: u32,
-    height: u32,
-    mask: Option<Mask>,
-    center: Option<(f32, f32)>,
-}
-
-impl EllipseMask {
-    pub fn new(width: u32, height: u32) -> Self {
-        Self {
-            width,
-            height,
-            mask: None,
-            center: None,
-        }
-    }
-}
-
-impl MaskSource for EllipseMask {
-    fn mask(&mut self, frame: &RgbImage, _sequence: u64) -> Option<Mask> {
-        if self.mask.is_none() {
-            let m = Mask::ellipse(
-                self.width,
-                self.height,
-                self.width as f32 * 0.5,
-                self.height as f32 * 0.5,
-                self.width as f32 * 0.30,
-                self.height as f32 * 0.45,
-            );
-            self.center = Some((frame.width as f32 * 0.5, frame.height as f32 * 0.5));
-            self.mask = Some(m);
-        }
-        self.mask.clone()
-    }
-
-    fn center(&mut self) -> Option<(f32, f32)> {
-        self.center
-    }
-}
-
-/// A circle: the subject inside a clean round crop, everything outside it filled
-/// the way the mode fills a background. Unlike the ellipse - which exists to make
-/// the compositor's work measurable in tests - this is a shape a person actually
-/// asks for, so it is a perfect circle centred in the frame, with the feathered
-/// edge coming from the compositor's own feather radius.
-pub use linucast_core::mask::CircleMask;
-
-impl MaskSource for CircleMask {
-    fn mask(&mut self, _frame: &RgbImage, _sequence: u64) -> Option<Mask> {
-        Some(self.build())
-    }
-
-    fn center(&mut self) -> Option<(f32, f32)> {
-        Some(CircleMask::center(self))
-    }
-}
-
-/// A mask from a real model, refreshed every `stride` frames. Between model
-/// runs the last mask is reused, which is the whole point of decoupling
-/// inference from the frame path: the camera keeps flowing at its own rate.
-#[allow(dead_code)] // wired in once a backend is compiled in; see docs/inference.md
-pub struct ModelMask {
-    segmenter: Box<dyn linucast_infer::Segmenter>,
-    stride: u64,
-    last: Option<Mask>,
-    center: Option<(f32, f32)>,
-    failures: u32,
-    pub infer_ms: f32,
-}
-
-#[allow(dead_code)]
-impl ModelMask {
-    pub fn new(segmenter: Box<dyn linucast_infer::Segmenter>, stride: u64) -> Self {
-        Self {
-            segmenter,
-            stride: stride.max(1),
-            last: None,
-            center: None,
-            failures: 0,
-            infer_ms: 0.0,
-        }
-    }
-}
-
-impl MaskSource for ModelMask {
-    fn mask(&mut self, frame: &RgbImage, sequence: u64) -> Option<Mask> {
-        let due = sequence % self.stride == 0 || self.last.is_none();
-        if due {
-            let started = Instant::now();
-            match self.segmenter.segment(frame) {
-                Ok(m) => {
-                    self.center = linucast_infer::centroid(&m);
-                    self.last = Some(m);
-                    self.failures = 0;
-                }
-                Err(e) => {
-                    self.failures += 1;
-                    if self.failures <= 3 {
-                        log::warn!("inference failed: {e}");
-                    }
-                }
-            }
-            self.infer_ms = started.elapsed().as_secs_f32() * 1000.0;
-        }
-        self.last.clone()
-    }
-
-    fn center(&mut self) -> Option<(f32, f32)> {
-        self.center
-    }
-}
+// The mask sources live in `linucast-infer` so that the engine binary and the
+// window run exactly the same code. They are re-exported here because that is
+// where the frame loop's readers expect to find them.
+pub use linucast_infer::mask_source::{
+    CircleMask, EllipseMask, MaskSource, ModelMask, ModelWithEllipseFallback, NoMask,
+};
 
 #[derive(Clone, Debug)]
 pub struct PipelineReport {

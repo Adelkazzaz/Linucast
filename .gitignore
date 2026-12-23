@@ -8,3 +8,6 @@ gpg-private*
 .DS_Store
 __pycache__/
 *.py[cod]
+
+# ONNX Runtime fetched by ci/fetch-ort.sh
+.ort/

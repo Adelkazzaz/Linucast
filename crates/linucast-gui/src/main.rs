@@ -7,7 +7,7 @@
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, Sender, TryRecvError};
+use std::sync::mpsc::{Receiver, Sender, SyncSender, TryRecvError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -16,8 +16,10 @@ use eframe::egui;
 
 use linucast_core::color::to_sink_format;
 use linucast_core::compositor::{BackgroundMode, Compositor, CompositorConfig};
-use linucast_core::mask::{CircleMask, Mask};
 use linucast_core::RgbImage;
+use linucast_infer::mask_source::{
+    CircleMask, EllipseMask, MaskSource, ModelMask, ModelWithEllipseFallback,
+};
 use linucast_v4l2::{CaptureSource, TestPattern, V4l2Capture, V4l2Output};
 
 const TEST_PATTERN: &str = "Test pattern (no camera)";
@@ -53,6 +55,11 @@ struct Args {
     /// Stop a running instance and exit
     #[arg(long)]
     stop: bool,
+
+    /// Start with the window hidden, the state closing it leaves: the camera
+    /// runs and the virtual camera keeps feeding whatever is using it
+    #[arg(long)]
+    hidden: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -104,6 +111,10 @@ struct Settings {
     width: u32,
     height: u32,
     fps: u32,
+    /// Segment the person with the model instead of the synthetic ellipse.
+    person: bool,
+    /// Follow the subject with a crop, instead of a centred full frame.
+    auto_frame: bool,
 }
 
 struct Preview {
@@ -115,12 +126,21 @@ struct Preview {
 enum Msg {
     Preview(Box<Preview>),
     Error(String),
+    /// The virtual camera is not there, but the preview still works.
     Note(String),
+    /// The person mask could not start; the effect is running on the ellipse.
+    Model(String),
 }
 
 struct Engine {
     stop: Arc<AtomicBool>,
-    rx: Receiver<Msg>,
+    /// Previews, at most one waiting: the window shows the latest frame and
+    /// drops the rest, so a hidden or slow window can never make the frame path
+    /// wait. This is what keeps the virtual camera's rate the same whether the
+    /// window is open or closed.
+    previews: Receiver<Box<Preview>>,
+    /// Errors and notes. Never dropped: they are what the window exists to say.
+    messages: Receiver<Msg>,
 }
 
 impl Drop for Engine {
@@ -131,10 +151,27 @@ impl Drop for Engine {
 
 fn start_engine(settings: Settings) -> Engine {
     let stop = Arc::new(AtomicBool::new(false));
-    let (tx, rx) = std::sync::mpsc::channel();
+    let (preview_tx, previews) = std::sync::mpsc::sync_channel(1);
+    let (messages_tx, messages) = std::sync::mpsc::channel();
     let flag = stop.clone();
-    std::thread::spawn(move || engine_loop(settings, tx, flag));
-    Engine { stop, rx }
+    std::thread::spawn(move || engine_loop(settings, preview_tx, messages_tx, flag));
+    Engine {
+        stop,
+        previews,
+        messages,
+    }
+}
+
+/// A quiet on/off button: filled when it is on, plain when it is off.
+fn toggle(label: &str, on: bool) -> egui::Button<'static> {
+    egui::Button::new(egui::RichText::new(label).size(12.5))
+        .rounding(egui::Rounding::same(9.0))
+        .min_size(egui::vec2(0.0, 26.0))
+        .fill(if on {
+            egui::Color32::from_rgb(38, 92, 132)
+        } else {
+            egui::Color32::from_rgb(32, 32, 36)
+        })
 }
 
 /// Turn a device error into a sentence a person can act on.
@@ -174,7 +211,12 @@ fn virtual_camera_words(path: &str, message: &str) -> String {
     }
 }
 
-fn engine_loop(settings: Settings, tx: Sender<Msg>, stop: Arc<AtomicBool>) {
+fn engine_loop(
+    settings: Settings,
+    preview_tx: SyncSender<Box<Preview>>,
+    tx: Sender<Msg>,
+    stop: Arc<AtomicBool>,
+) {
     let (w, h) = (settings.width, settings.height);
     let cfg = CompositorConfig {
         mode: settings.choice.mode(),
@@ -222,13 +264,37 @@ fn engine_loop(settings: Settings, tx: Sender<Msg>, stop: Arc<AtomicBool>) {
     };
 
     let mut circle: Option<CircleMask> = None;
-    let mut subject: Option<Mask> = None;
+    let mut ellipse = EllipseMask::new(w, h);
+    // The person mask is the model that ships in the package, with the ellipse
+    // underneath it: a model that will not start must not leave the picture
+    // without a subject.
+    let mut person: Option<ModelWithEllipseFallback> = if settings.person {
+        match linucast_infer::embedded_segmenter() {
+            Ok(segmenter) => Some(ModelWithEllipseFallback::new(
+                ModelMask::new(segmenter, 2),
+                w,
+                h,
+            )),
+            Err(e) => {
+                let _ = tx.send(Msg::Model(format!(
+                    "The person mask could not start, so the ellipse is doing the work: {e}"
+                )));
+                None
+            }
+        }
+    } else {
+        None
+    };
     let mut buf = Vec::new();
     let mut frame_no = 0u64;
     let mut last = Instant::now();
     let mut frames = 0u32;
     let mut rate = 0f32;
     let mut rate_from = Instant::now();
+    let mut stats_from = Instant::now();
+    let mut written = 0u32;
+    let mut dropped = 0u32;
+    let mut spent_total = 0.0f32;
     let frame_time = Duration::from_secs_f32(1.0 / settings.fps.max(1) as f32);
 
     while !stop.load(Ordering::Relaxed) {
@@ -248,47 +314,74 @@ fn engine_loop(settings: Settings, tx: Sender<Msg>, stop: Arc<AtomicBool>) {
         };
         let dt = last.elapsed().as_secs_f32().clamp(1e-3, 0.5);
         last = Instant::now();
-        // Without a segmentation model in this build, the subject is the middle
-        // of the frame: an ellipse for the full-frame effects (what the legacy
-        // build used), a circle when Circle is chosen. That is what makes the
-        // effect visible instead of a no-op.
+        // The subject comes from the same mask sources the engine uses: the
+        // model when Person is on, the ellipse when it is not (or when the
+        // model will not start), and the circle when Circle is chosen.
+        let centred = Some((w as f32 * 0.5, h as f32 * 0.5));
         let (mask, center) = if settings.choice == Choice::Circle {
             let c = circle.get_or_insert_with(|| CircleMask::new(w, h, settings.circle_size));
             c.set_size(settings.circle_size);
             (Some(c.build()), Some(c.center()))
         } else {
-            let m = subject.get_or_insert_with(|| {
-                Mask::ellipse(
-                    w,
-                    h,
-                    w as f32 * 0.5,
-                    h as f32 * 0.5,
-                    w as f32 * 0.30,
-                    h as f32 * 0.45,
-                )
-            });
-            (Some(m.clone()), Some((w as f32 * 0.5, h as f32 * 0.5)))
+            let source: &mut dyn MaskSource = match person.as_mut() {
+                Some(p) => p,
+                None => &mut ellipse,
+            };
+            let mask = source.mask(&rgb, frame_no);
+            // Auto-frame is the crop following the person, which only means
+            // anything once the mask knows where the person is.
+            let center = if settings.auto_frame {
+                source.center()
+            } else {
+                centred
+            };
+            (mask, center)
         };
         let after = comp.process(&rgb, mask.as_ref(), center, dt);
         if let Some(sink) = sink.as_mut() {
             if let Some(bytes) = to_sink_format(after, sink.format().format) {
-                let _ = sink.write_frame(&bytes);
+                if sink.write_frame(&bytes).is_err() {
+                    dropped += 1;
+                }
             }
         }
+        spent_total += last.elapsed().as_secs_f32() * 1000.0;
         let preview = Preview {
             before: downscale(&rgb, PREVIEW_WIDTH),
             after: downscale(after, PREVIEW_WIDTH),
             fps: rate,
         };
-        if tx.send(Msg::Preview(Box::new(preview))).is_err() {
-            return;
+        // try_send, never send: a window that is hidden or busy drops the frame
+        // instead of slowing the camera down.
+        match preview_tx.try_send(Box::new(preview)) {
+            Ok(()) => {}
+            Err(std::sync::mpsc::TrySendError::Full(_)) => {}
+            Err(std::sync::mpsc::TrySendError::Disconnected(_)) => return,
         }
         frame_no += 1;
         frames += 1;
+        written += 1;
         if rate_from.elapsed() >= Duration::from_secs(1) {
             rate = frames as f32 / rate_from.elapsed().as_secs_f32();
             frames = 0;
             rate_from = Instant::now();
+        }
+        // One line every five seconds, the same as the engine's: the frame rate
+        // into the virtual camera is the number that has to hold with the
+        // window open and with it closed, so it is printed either way.
+        if stats_from.elapsed() >= Duration::from_secs(5) {
+            eprintln!(
+                "linucast: {:.1} fps, {} frames written to {}, {} dropped, {:.1} ms per frame",
+                written as f32 / stats_from.elapsed().as_secs_f32(),
+                written,
+                settings.output,
+                dropped,
+                spent_total / written.max(1) as f32
+            );
+            written = 0;
+            dropped = 0;
+            spent_total = 0.0;
+            stats_from = Instant::now();
         }
         // keep to the target rate; the test pattern is otherwise instant
         let spent = last.elapsed();
@@ -378,7 +471,8 @@ struct App {
     /// False once the engine reports that the virtual camera is not there, so
     /// the header and the switch cannot disagree with the banner.
     virtual_camera_ok: bool,
-    auto_frame: bool,
+    /// Set when the person mask could not start and the ellipse is standing in.
+    model_note: Option<String>,
     preview_size: egui::Vec2,
     /// Set by the control socket: show the window again, or quit for real.
     show: Arc<AtomicBool>,
@@ -386,6 +480,9 @@ struct App {
     /// True once a real quit is under way, so the close handler stops turning
     /// the close into a hide.
     quitting: bool,
+    /// Set by --hidden: hide the window on the first frame, exactly as closing
+    /// it does.
+    hide_on_start: bool,
 }
 
 impl App {
@@ -413,6 +510,8 @@ impl App {
             width,
             height,
             fps: 30,
+            person: true,
+            auto_frame: false,
         };
         let mut app = Self {
             settings,
@@ -424,11 +523,12 @@ impl App {
             note: None,
             fps: 0.0,
             virtual_camera_ok: true,
-            auto_frame: false,
+            model_note: None,
             preview_size: egui::vec2(400.0, 225.0),
             show: Arc::new(AtomicBool::new(false)),
             quit: Arc::new(AtomicBool::new(false)),
             quitting: false,
+            hide_on_start: args.hidden,
         };
         listen(app.show.clone(), app.quit.clone(), cc.egui_ctx.clone());
         if args.on {
@@ -462,15 +562,25 @@ impl App {
         let mut latest: Option<Box<Preview>> = None;
         let mut error = None;
         let mut note = None;
+        let mut model = None;
         if let Some(engine) = &self.engine {
+            // Keep the newest preview and throw the rest away.
             loop {
-                match engine.rx.try_recv() {
+                match engine.previews.try_recv() {
+                    Ok(p) => latest = Some(p),
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => break,
+                }
+            }
+            loop {
+                match engine.messages.try_recv() {
                     Ok(Msg::Preview(p)) => latest = Some(p),
                     Ok(Msg::Error(e)) => {
                         error = Some(e);
                         break;
                     }
                     Ok(Msg::Note(n)) => note = Some(n),
+                    Ok(Msg::Model(m)) => model = Some(m),
                     Err(TryRecvError::Empty) => break,
                     Err(TryRecvError::Disconnected) => break,
                 }
@@ -507,6 +617,9 @@ impl App {
             self.running = false;
             self.engine = None;
         }
+        if let Some(m) = model {
+            self.model_note = Some(m);
+        }
         if let Some(n) = note {
             self.virtual_camera_ok = false;
             self.note = Some(n);
@@ -525,6 +638,11 @@ impl eframe::App for App {
             // Closing hides the window; the camera keeps running and the virtual
             // camera keeps feeding whatever is using it. `linucast` brings the
             // window back, `linucast --stop` ends it.
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        }
+        if self.hide_on_start {
+            self.hide_on_start = false;
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
         }
@@ -629,6 +747,30 @@ impl eframe::App for App {
                     }
                 }
 
+                ui.add_space(6.0);
+                // Person: segment the person with the model that ships in the
+                // package. Auto-frame: follow them with the crop. Both are the
+                // same switches the command line has, and both take effect at
+                // once rather than at the next start.
+                if ui
+                    .add(toggle("Person", self.settings.person))
+                    .on_hover_text(
+                        "Blur, remove or replace the background around you, not around a shape",
+                    )
+                    .clicked()
+                {
+                    self.settings.person = !self.settings.person;
+                    changed = true;
+                }
+                if ui
+                    .add(toggle("Auto-frame", self.settings.auto_frame))
+                    .on_hover_text("Crop in and follow your face")
+                    .clicked()
+                {
+                    self.settings.auto_frame = !self.settings.auto_frame;
+                    changed = true;
+                }
+
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let label = if self.running { "Stop" } else { "Start" };
                     let button = egui::Button::new(egui::RichText::new(label).strong())
@@ -665,6 +807,12 @@ impl eframe::App for App {
                     )
                     .color(egui::Color32::from_rgb(210, 180, 120))
                     .size(12.5),
+                );
+            } else if let Some(m) = self.model_note.clone() {
+                ui.label(
+                    egui::RichText::new(m)
+                        .color(egui::Color32::from_rgb(210, 180, 120))
+                        .size(12.5),
                 );
             } else if self.running && self.fps >= 5.0 {
                 ui.label(

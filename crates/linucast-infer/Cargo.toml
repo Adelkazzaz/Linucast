@@ -5,14 +5,23 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Model plumbing for Linucast: letterbox, normalise, logits to mask"
+description = "Segmentation for Linucast: the model, the ONNX Runtime backend, and the mask sources"
 
 [features]
-default = []
-# Enable once a runtime is wired in; see docs/inference.md
-ort = []
+# The runtime is on by default: the package that ships is the one with the
+# model in it. `--no-default-features` builds the same crate without ONNX
+# Runtime, which is what a build that must not carry libonnxruntime wants; the
+# engine then says plainly that it has no backend instead of pretending.
+default = ["onnxruntime"]
+onnxruntime = ["dep:ort"]
 
 [dependencies]
 linucast-core.workspace = true
 thiserror.workspace = true
 log.workspace = true
+# ONNX Runtime, linked against the copy the package ships. No download at build
+# time either: point ORT_LIB_LOCATION at an extracted ONNX Runtime release (see
+# docs/inference.md) and the build uses that. The default features are off
+# because their prebuilt-binary downloader needs a system OpenSSL, and a build
+# that fetches a runtime over the network is not one you can reproduce offline.
+ort = { version = "2.0.0-rc.15", optional = true, default-features = false, features = ["std", "api-31", "copy-dylibs"] }

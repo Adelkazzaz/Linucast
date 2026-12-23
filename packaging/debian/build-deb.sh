@@ -10,7 +10,8 @@ set -eu
 
 ENGINE=""
 GUI=""
-VERSION="0.2.2"
+ORT=""
+VERSION="0.2.3"
 ARCH="amd64"
 OUT="dist/out"
 
@@ -18,6 +19,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --engine) ENGINE="$2"; shift 2 ;;
         --gui) GUI="$2"; shift 2 ;;
+        --ort) ORT="$2"; shift 2 ;;
         --version) VERSION="$2"; shift 2 ;;
         --arch) ARCH="$2"; shift 2 ;;
         --out) OUT="$2"; shift 2 ;;
@@ -39,6 +41,31 @@ if [ -n "${GUI:-}" ] && [ -f "$GUI" ]; then
     install -Dm0755 "$GUI" "$STAGE/usr/bin/linucast-gui"
 fi
 install -Dm0755 "$HERE/linucast" "$STAGE/usr/bin/linucast"
+# ONNX Runtime, the one C++ library the package carries: the segmentation model
+# runs on it. It goes in its own directory and the loader is told about it, so
+# nothing else on the system has to agree about versions.
+if [ -n "$ORT" ]; then
+    for lib in "$ORT"/libonnxruntime.so* "$ORT"/libonnxruntime_providers_shared.so; do
+        [ -e "$lib" ] || continue
+        install -Dm0755 "$lib" "$STAGE/usr/lib/linucast/$(basename "$lib")"
+    done
+    mkdir -p "$STAGE/etc/ld.so.conf.d"
+    printf '# Linucast: the ONNX Runtime build the package carries\n/usr/lib/linucast\n' \
+        > "$STAGE/etc/ld.so.conf.d/linucast.conf"
+    if [ -f "$ORT/ThirdPartyNotices.txt" ]; then
+        install -Dm0644 "$ORT/ThirdPartyNotices.txt" \
+            "$STAGE/usr/share/doc/linucast/onnxruntime-ThirdPartyNotices.txt"
+    fi
+    if [ -f "$ORT/LICENSE" ]; then
+        install -Dm0644 "$ORT/LICENSE" "$STAGE/usr/share/doc/linucast/onnxruntime-LICENSE"
+    fi
+else
+    echo "warning: no --ort directory, so the package has no inference runtime" >&2
+fi
+install -Dm0644 "$ROOT/crates/linucast-infer/models/LICENSE-mediapipe.txt" \
+    "$STAGE/usr/share/doc/linucast/segmentation-model-LICENSE"
+install -Dm0644 "$ROOT/crates/linucast-infer/models/PROVENANCE.md" \
+    "$STAGE/usr/share/doc/linucast/segmentation-model-PROVENANCE.md"
 install -Dm0644 "$HERE/linucast-engine.1" "$STAGE/usr/share/man/man1/linucast-engine.1"
 install -Dm0644 "$HERE/linucast-engine.1" "$STAGE/usr/share/man/man1/linucast.1"
 gzip -9n "$STAGE/usr/share/man/man1/linucast-engine.1" "$STAGE/usr/share/man/man1/linucast.1"

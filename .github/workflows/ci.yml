@@ -21,6 +21,20 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      - uses: actions/cache@v4
+        with:
+          path: .ort
+          key: ort-1.32.0-${{ runner.arch }}
+      - name: onnx runtime
+        # The segmentation model runs on ONNX Runtime, linked dynamically
+        # against the copy the package ships. The build fetches the same pinned
+        # archive the release does, and an rpath so the binaries find it here
+        # without LD_LIBRARY_PATH.
+        run: |
+          lib=$(ci/fetch-ort.sh "$PWD/.ort")
+          echo "ORT_LIB_LOCATION=$PWD/$lib" >> "$GITHUB_ENV"
+          echo "ORT_PREFER_DYNAMIC_LINK=1" >> "$GITHUB_ENV"
+          echo "RUSTFLAGS=-C link-arg=-Wl,-rpath,$PWD/$lib" >> "$GITHUB_ENV"
       - name: format
         run: cargo fmt --all -- --check
       - name: clippy
@@ -46,8 +60,22 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - uses: actions/cache@v4
+        with:
+          path: .ort
+          key: ort-1.32.0-${{ runner.arch }}
+      - name: onnx runtime
+        # The segmentation model runs on ONNX Runtime, linked dynamically
+        # against the copy the package ships. The build fetches the same pinned
+        # archive the release does, and an rpath so the binaries find it here
+        # without LD_LIBRARY_PATH.
+        run: |
+          lib=$(ci/fetch-ort.sh "$PWD/.ort")
+          echo "ORT_LIB_LOCATION=$PWD/$lib" >> "$GITHUB_ENV"
+          echo "ORT_PREFER_DYNAMIC_LINK=1" >> "$GITHUB_ENV"
+          echo "RUSTFLAGS=-C link-arg=-Wl,-rpath,$PWD/$lib" >> "$GITHUB_ENV"
       - name: build release
-        run: cargo build --release -p linucast-engine
+        run: cargo build --release -p linucast-engine -p linucast-gui
 
       - name: kernel release
         id: kernel
@@ -149,3 +177,104 @@ jobs:
           else
             echo "::error::no /tmp/diag.txt: the device test did not reach its fail path"
           fi
+
+  frame-rate:
+    name: virtual camera frame rate, window open and closed
+    # Issue #7's last open target: the rate the loopback device delivers has to
+    # be the same with the window open and with it closed. ffmpeg reads the
+    # device as an independent consumer and counts frames; the engine and the
+    # window each print their own rate as a second witness.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'pull_request' ||
+      startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/cache@v4
+        with:
+          path: .ort
+          key: ort-1.32.0-${{ runner.arch }}
+      - name: onnx runtime
+        # The segmentation model runs on ONNX Runtime, linked dynamically
+        # against the copy the package ships. The build fetches the same pinned
+        # archive the release does, and an rpath so the binaries find it here
+        # without LD_LIBRARY_PATH.
+        run: |
+          lib=$(ci/fetch-ort.sh "$PWD/.ort")
+          echo "ORT_LIB_LOCATION=$PWD/$lib" >> "$GITHUB_ENV"
+          echo "ORT_PREFER_DYNAMIC_LINK=1" >> "$GITHUB_ENV"
+          echo "RUSTFLAGS=-C link-arg=-Wl,-rpath,$PWD/$lib" >> "$GITHUB_ENV"
+
+      - name: build release
+        run: cargo build --release -p linucast-engine -p linucast-gui
+
+      - name: kernel module and tools
+        run: |
+          set -o pipefail
+          {
+            set -x
+            sudo apt-get update -qq
+            sudo apt-get install -y "linux-headers-$(uname -r)" || sudo apt-get install -y linux-headers-generic || true
+            sudo apt-get install -y v4l2loopback-dkms || true
+            sudo apt-get install -y --no-install-recommends ffmpeg v4l-utils xvfb
+            sudo modprobe v4l2loopback video_nr=10 card_label=LinucastTest exclusive_caps=1 || true
+            ls -l /dev/video10 || true
+            modinfo -F version v4l2loopback || true
+          } 2>&1 | tail -20
+
+      - name: measure
+        run: |
+          set -o pipefail
+          OUT=/dev/video10 ci/frame-rate.sh 2>&1 | tee /tmp/frame-rate.txt
+          {
+            echo "### virtual camera frame rate"
+            cat /tmp/frame-rate.txt
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  offline-install:
+    name: install and run with the network cut
+    # Issue #5 and the README both promise that nothing is downloaded at run
+    # time. This is the proof, on a clean base: dependencies present, network
+    # gone, install from the .deb, run both binaries, use them.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/cache@v4
+        with:
+          path: .ort
+          key: ort-1.32.0-${{ runner.arch }}
+      - name: onnx runtime
+        # The segmentation model runs on ONNX Runtime, linked dynamically
+        # against the copy the package ships. The build fetches the same pinned
+        # archive the release does, and an rpath so the binaries find it here
+        # without LD_LIBRARY_PATH.
+        run: |
+          lib=$(ci/fetch-ort.sh "$PWD/.ort")
+          echo "ORT_LIB_LOCATION=$PWD/$lib" >> "$GITHUB_ENV"
+          echo "ORT_PREFER_DYNAMIC_LINK=1" >> "$GITHUB_ENV"
+          echo "RUSTFLAGS=-C link-arg=-Wl,-rpath,$PWD/$lib" >> "$GITHUB_ENV"
+
+      - name: build release
+        run: cargo build --release -p linucast-engine -p linucast-gui
+
+      - name: build the package
+        run: |
+          ORT_LIB="$PWD/.ort/lib" packaging/debian/build-deb.sh \
+            --engine target/release/linucast-engine \
+            --gui target/release/linucast-gui \
+            --ort "$ORT_LIB" \
+            --version 0.2.3 --arch amd64 --out dist/out
+
+      - name: install and run offline
+        run: |
+          set -o pipefail
+          ci/offline-install.sh 2>&1 | tee /tmp/offline.txt
+          {
+            echo "### offline install"
+            tail -60 /tmp/offline.txt
+          } >> "$GITHUB_STEP_SUMMARY"

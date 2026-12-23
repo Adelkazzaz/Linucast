@@ -5,7 +5,7 @@ Priority: optional
 Architecture: @ARCH@
 Maintainer: Adel Kazzaz <contact.kazzaz@gmail.com>
 Installed-Size: @SIZE@
-Depends: libc6 (>= 2.28)
+Depends: libc6 (>= 2.28), libstdc++6, libgcc-s1, libx11-6, libxcursor1, libxrandr2, libxi6, libxkbcommon0, libxkbcommon-x11-0, libgl1
 Recommends: v4l2loopback-dkms
 Suggests: v4l-utils
 Homepage: https://github.com/Adelkazzaz/Linucast
@@ -14,7 +14,9 @@ Description: AI virtual camera for Linux
  auto framing, and background blur, removal or replacement, written to a
  v4l2loopback device that Zoom, Meet, Teams and Discord can pick up.
  .
- The engine is a single static-ish Rust binary with no Python and no OpenCV
- dependency. The virtual camera needs the v4l2loopback kernel module, which
+ The engine is a single Rust binary with no Python and no OpenCV dependency.
+ The segmentation model is compiled into it and runs on the ONNX Runtime build
+ this package carries in /usr/lib/linucast, so nothing is downloaded and no
+ model file has to be found. The virtual camera needs the v4l2loopback kernel module, which
  this package recommends rather than requires, because on some systems it
  comes from a third party repository (RPM Fusion on Fedora, for example).

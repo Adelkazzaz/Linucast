@@ -6,11 +6,23 @@
 //! NCHW tensor, the logits-to-mask mapping back through the padding, and the
 //! centroid the crop tracker uses.
 //!
-//! The runtime itself is deliberately not in this crate yet. See docs/inference.md
-//! for the two candidates (onnxruntime via `ort`, or pure Rust via `tract`) and
-//! why the choice is deferred until a real model is in hand.
+//! The runtime is ONNX Runtime, behind [`runtime::MediaPipeSelfie`], and the
+//! mask sources the engine and the window both use live in [`mask_source`].
+//! MediaPipe Selfie Segmentation was picked by measurement; `docs/inference.md`
+//! records the numbers and the alternatives.
 
 use linucast_core::{Mask, RgbImage};
+
+pub mod mask_source;
+#[cfg(feature = "onnxruntime")]
+pub mod runtime;
+
+/// The segmentation model compiled into this build. Nothing is read from disk
+/// and nothing is downloaded: the weights are part of the executable.
+#[cfg(feature = "onnxruntime")]
+pub fn embedded_model() -> &'static [u8] {
+    include_bytes!("../models/mediapipe_selfie_segmentation_256.onnx")
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -166,6 +178,40 @@ pub fn centroid(mask: &Mask) -> Option<(f32, f32)> {
         return None;
     }
     Some(((sx / sum) as f32, (sy / sum) as f32))
+}
+
+/// A segmenter using the model compiled into this build, or a clear error in a
+/// build made without the runtime.
+pub fn embedded_segmenter() -> Result<Box<dyn Segmenter>> {
+    #[cfg(feature = "onnxruntime")]
+    {
+        Ok(Box::new(runtime::MediaPipeSelfie::embedded()?))
+    }
+    #[cfg(not(feature = "onnxruntime"))]
+    {
+        Err(Error::NoRuntime(
+            "this build has no inference backend, so the model cannot run; rebuild with the \
+             onnxruntime feature"
+                .into(),
+        ))
+    }
+}
+
+/// A segmenter reading a model file from disk, for `--model`.
+pub fn segmenter_from_path(path: &std::path::Path) -> Result<Box<dyn Segmenter>> {
+    #[cfg(feature = "onnxruntime")]
+    {
+        Ok(Box::new(runtime::MediaPipeSelfie::from_path(path)?))
+    }
+    #[cfg(not(feature = "onnxruntime"))]
+    {
+        let _ = path;
+        Err(Error::NoRuntime(
+            "this build has no inference backend, so a model file cannot be loaded; rebuild \
+             with the onnxruntime feature"
+                .into(),
+        ))
+    }
 }
 
 /// A placeholder used when the build has no runtime, so the CLI can say so
