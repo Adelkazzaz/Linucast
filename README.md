@@ -10,13 +10,15 @@ One Rust binary. No Python, no OpenCV, no C++ toolchain, no pybind11.
 
 ## Install
 
-Ubuntu and Debian, from the package:
+One command, on Ubuntu or Debian:
 
 ```sh
-sudo apt install ./linucast_0.2.1_amd64.deb
+curl -fsSL https://adelkazzaz.github.io/Linucast/install.sh | sudo bash
 ```
 
-Or from the APT repository, so `apt upgrade` keeps it current:
+It adds the signed repository, runs `apt update`, and installs the package.
+
+Or do the same by hand:
 
 ```sh
 curl -fsSL https://adelkazzaz.github.io/Linucast/apt/linucast-archive-keyring.asc \
@@ -26,31 +28,171 @@ echo "deb [signed-by=/usr/share/keyrings/linucast.gpg] https://adelkazzaz.github
 sudo apt update && sudo apt install linucast
 ```
 
+Or take the package on its own, without a repository:
+
+```sh
+wget https://github.com/Adelkazzaz/Linucast/releases/download/v0.2.2/linucast_0.2.2_amd64.deb
+sudo apt install ./linucast_0.2.2_amd64.deb
+```
+
 From source, which needs only cargo:
 
 ```sh
 cargo build --release && sudo install -m755 target/release/linucast-engine /usr/local/bin/
 ```
 
+## The window
+
+Run `linucast` with no arguments and the window opens: your camera on the left of
+nothing else, the effect applied live, and one row of buttons underneath.
+
+- pick the camera from the ones connected
+- pick the effect: Blur, Remove, Replace or Circle
+- Start, and your camera appears as a virtual camera in every other program
+- **close the window and it keeps running.** The camera stays on, the effect
+  stays on, and whatever is using the virtual camera never notices
+- `linucast` again brings the window back, in the state you left it
+- `linucast --stop` stops for real, releases the camera and exits
+
+There is no tray icon. The window is the only thing to open, and closing it is
+how you forget about it; `linucast` is how you come back. Everything the window
+can do is also a flag, so nothing depends on the window being open:
+
+```
+linucast --mode remove            # headless, no window, background dropped
+linucast --mask circle --mode blur --mask-size 0.8
+```
+
+Circle is an option you turn on. The default is the full frame.
+
 ## Use
+
+Type the name of the program and it runs:
+
+```sh
+linucast
+```
+
+That is the whole thing. It reads `/dev/video0`, blurs the background, and
+writes 1280x720 at 30 fps to `/dev/video10`, which meeting apps see as a camera.
+It runs until you press **Ctrl-C**.
+
+What it needs first: the loopback module, once per boot, and your user in the
+`video` group (the package's post-install script does both where it can):
 
 ```sh
 sudo modprobe v4l2loopback video_nr=10 card_label=LinucastCam exclusive_caps=1
-linucast-engine --input /dev/video0 --output /dev/video10 --mode blur
 ```
 
-Then pick **LinucastCam** as the camera in your meeting app.
+### The common cases
 
 ```sh
-linucast-engine --mode replace --background ~/wallpaper.png   # replace the background
-linucast-engine --mode remove                                 # black background
-linucast-engine --zoom 1.8                                    # crop in, tracked with a Kalman filter
-man linucast-engine                                           # every option
+linucast                              # blur, the default
+linucast --mode remove                # drop the background to black
+linucast --mode replace --background ~/wallpaper.png
+linucast --zoom 1.8                   # crop in; the crop follows your face
+linucast --blur 45                    # a stronger blur
+linucast --output /dev/video2         # a different virtual camera node
+linucast --input /dev/video4          # a different physical camera
+linucast --resolution 1920x1080 --fps 60
+linucast --help                       # every option, from the engine itself
 ```
 
-If the camera does not appear in your meeting app, add yourself to the `video`
-group (`sudo usermod -aG video $USER`, then log out and back in) and check that
-`/dev/video10` exists.
+Anything you pass replaces the default for that option, so
+`linucast --mode remove` is remove, not blur-then-remove.
+
+### Is it working?
+
+```sh
+v4l2-ctl --list-devices               # which nodes exist, and their names
+ls -l /dev/video*                     # what the loopback module created
+v4l2-ctl -d /dev/video10 --all | head # what the virtual camera advertises
+```
+
+While `linucast` is running it prints a line every five seconds with the frame
+rate and the compositor time, which is the quickest sign that frames are moving.
+
+### Using it in a meeting app
+
+Start `linucast` in a terminal, leave it running, then pick the camera in the
+app: **LinucastCam** in Zoom's video settings, in Meet's settings under Video,
+in Teams under Devices, or as a source in OBS. If the camera is listed but shows
+black, the module is loaded but nothing is writing to it - check that
+`linucast` is still running. If it is not listed at all, the module is not
+loaded, or you are not in the `video` group.
+
+Stop it with **Ctrl-C** in the terminal it runs in.
+
+### The manual form
+
+`linucast` is a small wrapper around the engine. The long form does the same
+thing with every option spelled out, and is what you want if you are writing a
+unit file or a script:
+
+```sh
+linucast-engine --input /dev/video0 --output /dev/video10 \
+  --resolution 1280x720 --fps 30 --mode blur --mask ellipse --feather 9
+```
+
+`man linucast-engine` documents every flag.
+
+### Defaults
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--input` | `/dev/video0` | the camera to read from |
+| `--output` | `/dev/video10` | the loopback node to write to |
+| `--resolution` | `1280x720` | output size, `WxH` |
+| `--fps` | `30` | target frame rate |
+| `--mode` | `blur` | `blur`, `remove` or `replace` |
+| `--mask` | `ellipse` under `linucast`, `none` under `linucast-engine` | `none`, `ellipse`, `circle` or `model` |
+| `--mask-size` | `1.0` | circle diameter as a fraction of the frame's short side, 0.2 to 1.0 |
+| `--blur` | `25` | blur strength, 1 to 64 |
+| `--feather` | `9` | alpha feather in output pixels, 0 disables |
+| `--threshold` | `153` | mask threshold, 0 to 255 |
+| `--zoom` | `1.0` | crop zoom, 1.0 is the full frame |
+| `--background` | none | PNG for `--mode replace`; without it, black |
+| `--alpha-scale` | `2` | build the alpha at 1/N resolution |
+| `--source` | `auto` | `auto`, `test` or `v4l2` |
+| `--sink` | `auto` | `auto`, `v4l2`, `png`, `file` or `none` |
+| `--frames` | `0` | stop after N frames; 0 runs until Ctrl-C |
+| `--stats-every` | `5` | seconds between progress lines |
+| `--model`, `--model-stride`, `--model-threshold` | none, `2`, `0.5` | for `--mask model`, which has no runtime yet |
+| `--png-dir`, `--png-every`, `--sink-file` | none, `1`, none | for `--sink png` and `--sink file` |
+| `--dump-format` | off | print the negotiated formats and exit |
+| `-v`, `--verbose` | off | `-v` adds progress to the log, `-vv` adds every ioctl |
+| `--log-file` | stderr | write the log to a file instead |
+| `--diagnose` | off | print one pasteable report about this machine and exit |
+| `--bench` | `0` | composite N synthetic frames and report timings, no devices |
+
+## When something goes wrong
+
+A normal run is quiet: one summary line at the end, and warnings when something
+is actually wrong. When you need to see more, turn the log up:
+
+```
+linucast-engine -v                 # what it is doing
+linucast-engine -vv                # every ioctl, with its result and errno
+linucast-engine -vv --log-file /tmp/linucast.log
+```
+
+The log records the device lifecycle: the node it opened, the format it
+negotiated, how many buffers the driver granted, each queue and dequeue with its
+errno, the first frame in and the first frame out, and every dropped frame with
+the reason. At start-up it records the kernel, the loaded module version, the
+package version, the device nodes and whether you are in the `video` group.
+
+If you are reporting a problem, one command collects everything a maintainer
+needs:
+
+```
+linucast-engine --diagnose
+```
+
+That prints the same environment facts plus the devices present, their
+permissions and formats, the result of opening the input camera, and a short
+self test of the compositor. Paste it into the issue along with a `-vv` log of a
+run that went wrong.
 
 ## Try it without a camera or a kernel module
 
@@ -67,6 +209,13 @@ linucast-engine --bench 300 --resolution 1280x720 --mode blur
 - `v4l2loopback` kernel module for the virtual camera: `v4l2loopback-dkms` on
   Debian and Ubuntu, `akmod-v4l2loopback` from RPM Fusion on Fedora
 - glibc 2.28 or newer
+
+## Recording
+
+Recording is not part of this build, deliberately. The old Python version had a
+record button; it is left out here on purpose, not forgotten, so that it is not
+re-opened as a missing feature. `linucast` shows the effect and sends it to the
+virtual camera; capturing it is the job of the program you are already in.
 
 ## Status
 
