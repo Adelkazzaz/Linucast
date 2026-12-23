@@ -45,6 +45,10 @@ docker run --rm --network none -v "$WORK:/pkg:ro" "$IMAGE" sh -c '
         || DEBIAN_FRONTEND=noninteractive dpkg -i /pkg/*.deb
     echo "--- installed"
     dpkg -s linucast | sed -n "1,6p"
+    echo "--- the package that was handed to this container"
+    ls -l /pkg/ | tail -2
+    echo "DEB: $(stat -c %s /pkg/*.deb) bytes"
+    dpkg-deb -c /pkg/*.deb | grep -i onnx || echo "the .deb has no onnxruntime file in it at all"
     echo "--- what the package put on disk"
     dpkg -L linucast | grep -i onnx || echo "no onnxruntime file in the package"
     ls -l /usr/lib/linucast/ || true

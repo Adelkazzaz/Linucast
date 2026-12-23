@@ -373,6 +373,7 @@ jobs:
             --gui target/release/linucast-gui \
             --ort "$ORT_LIB" \
             --version 0.2.3 --arch amd64 --out dist/out
+          echo "::warning::built package: $(stat -c %s dist/out/linucast_0.2.3_amd64.deb) bytes"
 
       - name: install and run offline
         run: |
