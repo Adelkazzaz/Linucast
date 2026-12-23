@@ -131,7 +131,7 @@
   </div>
 
   <div class="hero">
-    <span class="eyebrow">v0.2.2 · Linux · open source</span>
+    <span class="eyebrow">v0.2.4 · Linux · open source</span>
     <h1>A virtual camera for <span>Linux</span>.</h1>
     <p class="lede">
       Blur, remove or replace your background. It writes to a virtual camera that
@@ -140,7 +140,7 @@
     </p>
     <div class="cta">
       <a class="btn primary" href="#install">Install</a>
-      <a class="btn" href="https://github.com/Adelkazzaz/Linucast/releases/tag/v0.2.2">Download .deb · 3.9 MB</a>
+      <a class="btn" href="https://github.com/Adelkazzaz/Linucast/releases/tag/v0.2.4">Download .deb · 14.7 MB</a>
     </div>
   </div>
 
@@ -163,8 +163,8 @@ sudo apt update &amp;&amp; sudo apt install linucast</pre>
     <h2 style="margin-top:34px">Or take the package</h2>
     <p class="sub">No repository, no updates: the .deb on its own, straight from the release.</p>
 <pre><span class="cmt"># the package by itself</span>
-wget https://github.com/Adelkazzaz/Linucast/releases/download/v0.2.2/linucast_0.2.2_amd64.deb
-sudo apt install ./linucast_0.2.2_amd64.deb</pre>
+wget https://github.com/Adelkazzaz/Linucast/releases/download/v0.2.4/linucast_0.2.4_amd64.deb
+sudo apt install ./linucast_0.2.4_amd64.deb</pre>
   </section>
 
   <section>
@@ -189,7 +189,7 @@ sudo apt install ./linucast_0.2.2_amd64.deb</pre>
 
   <section>
     <h2>What it does</h2>
-    <p class="sub">One Rust binary. No Python, no OpenCV, no C++ toolchain.</p>
+    <p class="sub">One Rust binary, and the segmentation model inside it. No Python, no OpenCV, no toolchain to install: ONNX Runtime comes in the package.</p>
     <div class="grid">
       <div class="card">
         <h3>Blur</h3>
@@ -207,6 +207,10 @@ sudo apt install ./linucast_0.2.2_amd64.deb</pre>
         <h3>Circle</h3>
         <p>A feathered circular crop: the subject stays, the rest is blurred, removed or replaced. Off by default.</p>
       </div>
+      <div class="card">
+        <h3>Person</h3>
+        <p>Blur, remove or replace the background around you, not around a shape: MediaPipe Selfie Segmentation, a 462 KB model compiled into the binary and running on ONNX Runtime in the package. If the model cannot start, the ellipse takes over and the window says so.</p>
+      </div>
     </div>
   </section>
 
@@ -219,13 +223,14 @@ sudo apt install ./linucast_0.2.2_amd64.deb</pre>
           <tr><th>Mode</th><th>Resolution</th><th>Time per frame</th></tr>
         </thead>
         <tbody>
-          <tr><td>Blur, strength 25</td><td class="num">1280×720</td><td class="num">21.2 ms</td></tr>
-          <tr><td>Remove</td><td class="num">1280×720</td><td class="num">10.5 ms</td></tr>
-          <tr><td>Blur, strength 25</td><td class="num">640×480</td><td class="num">7.0 ms</td></tr>
+          <tr><td>Blur, strength 25</td><td class="num">1280×720</td><td class="num">21.1 ms</td></tr>
+          <tr><td>Remove</td><td class="num">1280×720</td><td class="num">10.4 ms</td></tr>
+          <tr><td>Blur, strength 25</td><td class="num">640×480</td><td class="num">6.9 ms</td></tr>
         </tbody>
       </table>
     </div>
-    <p class="sub" style="margin-top:14px">The compositor is parallelised with rayon, so a normal multi-core machine is faster than these single-vCPU figures. Blur strength scales with the frame, so one strength looks the same at 480p and 720p. The largest single cost is not the blur but the mask and alpha stage at 8 ms, which is the next thing to work on.</p>
+    <p class="sub" style="margin-top:14px">The compositor is parallelised with rayon, so a normal multi-core machine is faster than these single-vCPU figures. Blur strength scales with the frame, so one strength looks the same at 480p and 720p.</p>
+    <p class="sub" style="margin-top:14px">The virtual camera's frame rate, measured on a CI runner with ffmpeg reading the loopback device back for ten seconds: the engine alone delivers <strong>30.0 frames per second</strong> at <code>--fps 30</code>, and the window delivers the same rate open and closed, 23.8 against 23.9. Open and closed agree to within half a percent on every run; the absolute number follows the machine's compositor, and on that runner a frame is 30.8 ms. A desktop with several cores should hold 30 with the window open; that is reasoned from the compositor's parallelism, not measured on a desktop.</p>
   </section>
 
   <section>
@@ -251,10 +256,9 @@ sudo apt install ./linucast_0.2.2_amd64.deb</pre>
     <p class="sub">Said plainly, so nobody installs this expecting something it does not do.</p>
     <ul class="clean">
       <li><strong>No macOS.</strong> A virtual camera there means a CoreMediaIO Camera Extension, which is different code, needs signing and a real Mac. Later phase, after Linux.</li>
-      <li><strong>No segmentation model yet.</strong> The mask source today is a synthetic ellipse. The inference plumbing is in place, the runtime choice is open.</li>
       <li><strong>amd64 only in practice.</strong> arm64 builds; it has never been run.</li>
       <li><strong>No Fedora or Arch packages.</strong> Only the .deb and this APT repository exist.</li>
-      <li><strong>The window's own cost is not measured yet.</strong> The engine runs on its own thread and the window only gets a downscaled copy, but the frame rate a program sees with the window open versus closed has not been measured on real hardware. It is a hard target in <a href="https://github.com/Adelkazzaz/Linucast/issues/7">issue #7</a>.</li>
+      <li><strong>Nothing measured on a desktop.</strong> The window keeps the virtual camera at the same rate open and closed, measured on CI runners, and the compositor is parallel. What a multi-core desktop does with the window open is reasoned, not measured; <a href="https://github.com/Adelkazzaz/Linucast/issues/7">issue #7</a> has the numbers.</li>
       <li><strong>No tray icon.</strong> Closing the window leaves it running; <code>linucast</code> brings it back and <code>linucast --stop</code> ends it.</li>
       <li><strong>No recording.</strong> Deliberately: it is not part of what this does.</li>
     </ul>
@@ -263,7 +267,7 @@ sudo apt install ./linucast_0.2.2_amd64.deb</pre>
   <section>
     <h2>Offline</h2>
     <p class="sub">The program makes no network calls: no telemetry, no update check, no crash reporting, nothing sent anywhere. Everything it needs at runtime ships inside the package.</p>
-    <p class="sub">The package's only dependency is <code>libc6</code>, which every Debian or Ubuntu system already has, so in practice installing and running it needs no connection either. The honest boundary: if a dependency ever is missing, <code>apt install ./linucast_0.2.2_amd64.deb</code> will reach for the network to fetch it.</p>
+    <p class="sub">The package carries ONNX Runtime itself, in <code>/usr/lib/linucast</code>, and the segmentation model is compiled into the engine, so neither is downloaded at run time. Beyond that it needs the usual system libraries, which a desktop Debian or Ubuntu already has. The honest boundary: if one of them is missing, <code>apt install ./linucast_0.2.4_amd64.deb</code> will reach for the network to fetch it.</p>
   </section>
 
   <section>
@@ -279,9 +283,9 @@ sudo apt install ./linucast_0.2.2_amd64.deb</pre>
 <footer>
   <div class="wrap foot">
     <div class="stats">
-      <span class="chip">v0.2.2</span>
-      <span class="chip">.deb 1.7 MB</span>
-      <span class="chip">78 unit tests</span>
+      <span class="chip">v0.2.4</span>
+      <span class="chip">.deb 14.7 MB</span>
+      <span class="chip">89 unit tests</span>
       <span class="chip">Apache-2.0</span>
     </div>
     <div><a href="https://github.com/Adelkazzaz/Linucast">github.com/Adelkazzaz/Linucast</a></div>
