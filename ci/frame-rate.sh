@@ -37,6 +37,10 @@ measure() {
     fps=$(awk -v f="$frames" -v s="$SECONDS_TO_READ" 'BEGIN{printf "%.1f", f/s}')
     app_fps=$(grep -oE '[0-9.]+ fps' "$app_log" | tail -1 | grep -oE '^[0-9.]+' || true)
     [ -n "${app_fps:-}" ] || app_fps="not printed"
+    # The window prints where its milliseconds went; carry that into the run.
+    grep -E "ms per frame" "$app_log" | tail -1 | while IFS= read -r line; do
+        echo "::warning::$label stages: $line"
+    done
     printf '| %s | %s | %s | %s |\n' "$label" "$frames" "$fps" "$app_fps"
     # Also as an annotation: a check-run annotation is readable without a token,
     # the job log is not, and these four numbers are the whole point of the job.

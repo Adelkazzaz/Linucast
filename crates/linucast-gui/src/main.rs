@@ -295,6 +295,12 @@ fn engine_loop(
     let mut written = 0u32;
     let mut dropped = 0u32;
     let mut spent_total = 0.0f32;
+    // Where the milliseconds go, per stage. The frame rate alone says the window
+    // path is slower than the engine; these say which part is paying for it.
+    let mut mask_ms = 0.0f32;
+    let mut composite_ms = 0.0f32;
+    let mut preview_ms = 0.0f32;
+    let mut sink_ms = 0.0f32;
     let frame_time = Duration::from_secs_f32(1.0 / settings.fps.max(1) as f32);
 
     while !stop.load(Ordering::Relaxed) {
@@ -327,7 +333,9 @@ fn engine_loop(
                 Some(p) => p,
                 None => &mut ellipse,
             };
+            let mask_started = Instant::now();
             let mask = source.mask(&rgb, frame_no);
+            mask_ms += mask_started.elapsed().as_secs_f32() * 1000.0;
             // Auto-frame is the crop following the person, which only means
             // anything once the mask knows where the person is.
             let center = if settings.auto_frame {
@@ -337,7 +345,10 @@ fn engine_loop(
             };
             (mask, center)
         };
+        let composite_started = Instant::now();
         let after = comp.process(&rgb, mask.as_ref(), center, dt);
+        composite_ms += composite_started.elapsed().as_secs_f32() * 1000.0;
+        let sink_started = Instant::now();
         if let Some(sink) = sink.as_mut() {
             if let Some(bytes) = to_sink_format(after, sink.format().format) {
                 if sink.write_frame(&bytes).is_err() {
@@ -345,7 +356,9 @@ fn engine_loop(
                 }
             }
         }
+        sink_ms += sink_started.elapsed().as_secs_f32() * 1000.0;
         spent_total += last.elapsed().as_secs_f32() * 1000.0;
+        let preview_started = Instant::now();
         let preview = Preview {
             before: downscale(&rgb, PREVIEW_WIDTH),
             after: downscale(after, PREVIEW_WIDTH),
@@ -353,7 +366,9 @@ fn engine_loop(
         };
         // try_send, never send: a window that is hidden or busy drops the frame
         // instead of slowing the camera down.
-        match preview_tx.try_send(Box::new(preview)) {
+        let preview_boxed = Box::new(preview);
+        preview_ms += preview_started.elapsed().as_secs_f32() * 1000.0;
+        match preview_tx.try_send(preview_boxed) {
             Ok(()) => {}
             Err(std::sync::mpsc::TrySendError::Full(_)) => {}
             Err(std::sync::mpsc::TrySendError::Disconnected(_)) => return,
@@ -370,17 +385,28 @@ fn engine_loop(
         // into the virtual camera is the number that has to hold with the
         // window open and with it closed, so it is printed either way.
         if stats_from.elapsed() >= Duration::from_secs(5) {
+            let n = written.max(1) as f32;
             eprintln!(
-                "linucast: {:.1} fps, {} frames written to {}, {} dropped, {:.1} ms per frame",
+                "linucast: {:.1} fps, {} frames written to {}, {} dropped, {:.1} ms per frame \
+                 (mask {:.1}, composite {:.1}, sink {:.1}, preview {:.1}, other {:.1})",
                 written as f32 / stats_from.elapsed().as_secs_f32(),
                 written,
                 settings.output,
                 dropped,
-                spent_total / written.max(1) as f32
+                spent_total / n,
+                mask_ms / n,
+                composite_ms / n,
+                sink_ms / n,
+                preview_ms / n,
+                (spent_total - mask_ms - composite_ms - sink_ms - preview_ms) / n
             );
             written = 0;
             dropped = 0;
             spent_total = 0.0;
+            mask_ms = 0.0;
+            composite_ms = 0.0;
+            sink_ms = 0.0;
+            preview_ms = 0.0;
             stats_from = Instant::now();
         }
         // keep to the target rate; the test pattern is otherwise instant

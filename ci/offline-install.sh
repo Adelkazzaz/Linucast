@@ -78,3 +78,13 @@ fi
 echo
 echo "== offline install and run: passed"
 echo "::warning::offline install and run passed with the network cut"
+# The numbers the README and the release notes need, read from the run itself
+# rather than estimated.
+size=$(stat -c %s "$DEB")
+echo "::warning::package: $name is $size bytes ($((size / 1024)) KB)"
+grep -E "^network syscalls:" /tmp/offline-step2.log | tail -1 | while IFS= read -r line; do
+    echo "::warning::offline: $line"
+done
+grep -E "libonnxruntime|libstdc\+\+" /tmp/offline-step2.log | head -3 | while IFS= read -r line; do
+    echo "::warning::ldd: $(printf '%s' "$line" | tr -s ' ')"
+done
