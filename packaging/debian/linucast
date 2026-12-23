@@ -1,0 +1,53 @@
+#!/bin/sh
+# linucast - start the virtual camera with sensible defaults.
+#
+#   linucast                  open the window
+#   linucast --mode remove    no window: blur the background, 1280x720 at 30 fps,
+#                             /dev/video0 in, /dev/video10 out
+#   linucast --mode remove    the same, with the background dropped to black
+#   linucast --help           every option the engine takes
+#
+# The defaults below are only added when you have not chosen them yourself, so
+# any flag you pass wins. The engine itself is linucast-engine; this is a
+# convenience wrapper around it, and the long form keeps working unchanged.
+set -eu
+
+# No arguments means the window. --stop and --show are the window's own
+# commands, so they go to it. Anything else is the command line, which keeps
+# working exactly as it did before there was a window.
+case "${1:-}" in
+    --stop|--show)
+        if command -v linucast-gui >/dev/null 2>&1; then
+            exec linucast-gui "$@"
+        fi
+        echo "linucast: this build has no window to $1" >&2
+        exit 1
+        ;;
+esac
+if [ "$#" -eq 0 ]; then
+    if command -v linucast-gui >/dev/null 2>&1; then
+        exec linucast-gui
+    fi
+    # A build without the window still starts the virtual camera rather than
+    # failing, so a headless machine gets something useful.
+    set -- --mode blur --mask ellipse
+fi
+
+has_arg() {
+    opt="$1"
+    shift
+    for a in "$@"; do
+        [ "$a" = "$opt" ] && return 0
+        case "$a" in
+            "$opt"=*) return 0 ;;
+        esac
+    done
+    return 1
+}
+
+# A mask is what makes blur/remove/replace look like a background effect rather
+# than a filter over the whole frame, so plain `linucast` uses the ellipse.
+has_arg --mode "$@" || set -- --mode blur "$@"
+has_arg --mask "$@" || set -- --mask ellipse "$@"
+
+exec linucast-engine "$@"

@@ -2,19 +2,22 @@
 # Build a .deb from an already-built engine binary.
 #
 #   packaging/debian/build-deb.sh --engine target/release/linucast-engine \
-#                            --version 0.2.1 --arch amd64 --out dist/out
+#                            --gui target/release/linucast-gui \
+#                            --version 0.2.2 --arch amd64 --out dist/out
 #
 # Needs dpkg-deb (Debian/Ubuntu). Produces linucast_<version>_<arch>.deb.
 set -eu
 
 ENGINE=""
-VERSION="0.2.1"
+GUI=""
+VERSION="0.2.2"
 ARCH="amd64"
 OUT="dist/out"
 
 while [ $# -gt 0 ]; do
     case "$1" in
         --engine) ENGINE="$2"; shift 2 ;;
+        --gui) GUI="$2"; shift 2 ;;
         --version) VERSION="$2"; shift 2 ;;
         --arch) ARCH="$2"; shift 2 ;;
         --out) OUT="$2"; shift 2 ;;
@@ -32,8 +35,13 @@ STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
 
 install -Dm0755 "$ENGINE" "$STAGE/usr/bin/linucast-engine"
+if [ -n "${GUI:-}" ] && [ -f "$GUI" ]; then
+    install -Dm0755 "$GUI" "$STAGE/usr/bin/linucast-gui"
+fi
+install -Dm0755 "$HERE/linucast" "$STAGE/usr/bin/linucast"
 install -Dm0644 "$HERE/linucast-engine.1" "$STAGE/usr/share/man/man1/linucast-engine.1"
-gzip -9n "$STAGE/usr/share/man/man1/linucast-engine.1"
+install -Dm0644 "$HERE/linucast-engine.1" "$STAGE/usr/share/man/man1/linucast.1"
+gzip -9n "$STAGE/usr/share/man/man1/linucast-engine.1" "$STAGE/usr/share/man/man1/linucast.1"
 install -Dm0644 "$HERE/linucast.desktop" "$STAGE/usr/share/applications/linucast.desktop"
 install -Dm0644 "$HERE/60-linucast.rules" "$STAGE/usr/lib/udev/rules.d/60-linucast.rules"
 if [ -f "$ROOT/assets/linucast-logo.png" ]; then
@@ -48,7 +56,20 @@ cat > "$STAGE/usr/share/doc/linucast/changelog" <<CHANGELOG
 linucast ($VERSION) stable; urgency=medium
 
   * Rust engine: V4L2 capture, compositor, v4l2loopback output.
-  * Virtual camera path is not verified on hardware yet; see the README.
+  * New: running linucast with no arguments opens a window - live preview,
+    camera and effect pickers, start and stop. Closing the window leaves the
+    virtual camera running; running linucast again reopens it, and
+    linucast --stop ends it.
+  * New: circle mode, a feathered circular crop, in the window and on the
+    command line as --mask circle --mask-size. The full frame is still the
+    default.
+  * New: levelled logging (-v, -vv, --log-file) and --diagnose, which prints one
+    report with the kernel, module and package versions, the devices present
+    and a self test.
+  * Blur strength now scales with the frame, so one strength means the same
+    amount at any resolution.
+  * The virtual camera path passes in CI on a v4l2loopback device; a physical
+    camera on a normal desktop has not been confirmed yet. See issue #3.
 
  -- Adel Kazzaz <contact.kazzaz@gmail.com>  $(date -R)
 CHANGELOG

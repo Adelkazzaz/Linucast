@@ -1,10 +1,35 @@
-.TH LINUCAST-ENGINE 1 "December 2026" "linucast 0.2.1" "User Commands"
+.TH LINUCAST-ENGINE 1 "December 2026" "linucast 0.2.2" "User Commands"
 .SH NAME
 linucast-engine \- composite a webcam into a v4l2loopback virtual camera
 .SH SYNOPSIS
+.B linucast
+[\fIOPTIONS\fR]
+.PP
 .B linucast-engine
 [\fIOPTIONS\fR]
 .SH DESCRIPTION
+.B linucast
+with no arguments opens a window: the camera with the effect applied, a picker
+for the camera, the four effects, and start and stop. Closing the window hides
+it and leaves the virtual camera running, which is the point of it: the effect
+keeps working in whatever program is using the camera. Running
+.B linucast
+again brings the window back in the state it was left in, and
+.B linucast \-\-stop
+stops for real and releases the camera.
+.PP
+Any option given to
+.B linucast
+skips the window and runs the engine with sensible defaults: it blurs the
+background, reads /dev/video0 and writes 1280x720 at 30 fps to /dev/video10,
+and runs until it is interrupted. Any option replaces the matching default, so
+.B linucast \-\-mode remove
+removes the background rather than blurring it. It is a small wrapper around
+.BR linucast-engine .
+.PP
+Nothing depends on the window being open: every effect and setting is also a
+flag, and the headless form is what runs on a machine with no desktop.
+.PP
 .B linucast-engine
 reads frames from a V4L2 camera, applies background and framing effects, and
 writes the result to a v4l2loopback device, which video conferencing programs
@@ -14,6 +39,11 @@ It runs without a camera and without the loopback module: with
 \fB\-\-source test\fR it generates its own pattern, and with \fB\-\-sink none\fR
 it composites without writing anywhere. That is how it is tested in CI.
 .SH OPTIONS
+.TP
+.B \-\-stop
+Ask a running instance to stop and exit. With no arguments, \fBlinucast\fR
+shows the window of the instance that is already running.
+.PP
 .TP
 .B \-\-input \fIDEVICE\fR
 Camera device (default /dev/video0).
@@ -67,8 +97,17 @@ Print the negotiated capture format and the device's formats, then exit.
 Print the full option list.
 .SH EXAMPLES
 .TP
-.B linucast-engine \-\-input /dev/video0 \-\-output /dev/video10 \-\-mode blur
-Run as a virtual camera with a blurred background.
+.B linucast
+Run as a virtual camera with a blurred background, the usual case.
+.TP
+.B linucast \-\-mode remove
+The same, with the background dropped to black.
+.TP
+.B linucast \-\-mode replace \-\-background ~/wallpaper.png
+Composite your own image behind you.
+.TP
+.B linucast-engine \-\-input /dev/video0 \-\-output /dev/video10 \-\-mode blur \-\-mask ellipse
+The manual form: the same thing with every option spelled out.
 .TP
 .B linucast-engine \-\-source test \-\-sink none \-\-frames 300 \-\-bench 300
 Measure the compositor with no devices attached.
