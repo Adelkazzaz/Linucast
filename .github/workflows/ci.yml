@@ -251,18 +251,29 @@ jobs:
           tail -40 /tmp/build.log | emit
 
       - name: kernel module and tools
+        # Same shape as the device job, but this one does not shrug: without the
+        # module there is nothing to measure, and a job that cannot measure must
+        # be red rather than green with zeros.
         run: |
           set -o pipefail
           {
             set -x
             sudo apt-get update -qq
-            sudo apt-get install -y "linux-headers-$(uname -r)" || sudo apt-get install -y linux-headers-generic || true
-            sudo apt-get install -y v4l2loopback-dkms || true
+            sudo apt-get install -y "linux-headers-$(uname -r)" || sudo apt-get install -y linux-headers-generic
+            sudo apt-get install -y v4l2loopback-dkms
             sudo apt-get install -y --no-install-recommends ffmpeg v4l-utils xvfb
             sudo modprobe v4l2loopback video_nr=10 card_label=LinucastTest exclusive_caps=1 || true
-            ls -l /dev/video10 || true
-            modinfo -F version v4l2loopback || true
-          } 2>&1 | tail -20
+          } 2>&1 | tail -25
+          for _ in $(seq 1 20); do [ -e /dev/video10 ] && break; sleep 0.2; done
+          if [ ! -e /dev/video10 ]; then
+            echo "::error::/dev/video10 never appeared, so there is nothing to measure"
+            echo "::error::kernel $(uname -r), module: $(modinfo -F version v4l2loopback 2>&1 || echo missing)"
+            lsmod | grep v4l2loopback || echo "::error::v4l2loopback is not loaded"
+            dmesg | tail -10 | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          fi
+          echo "::warning::measuring on $(uname -r) with v4l2loopback $(modinfo -F version v4l2loopback 2>&1)"
+          ls -l /dev/video10
 
       - name: measure
         run: |
