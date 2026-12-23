@@ -36,6 +36,9 @@ measure() {
     app_fps=$(grep -oE '[0-9.]+ fps' "$app_log" | tail -1 | grep -oE '^[0-9.]+' || true)
     [ -n "${app_fps:-}" ] || app_fps="not printed"
     printf '| %s | %s | %s | %s |\n' "$label" "$frames" "$fps" "$app_fps"
+    # Also as an annotation: a check-run annotation is readable without a token,
+    # the job log is not, and these four numbers are the whole point of the job.
+    echo "::warning::frame rate, $label: ffmpeg read $frames frames in ${SECONDS_TO_READ}s ($fps fps), the app says $app_fps fps"
 }
 
 echo "| configuration | frames ffmpeg read in ${SECONDS_TO_READ}s | frames per second | the app's own line |"

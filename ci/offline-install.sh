@@ -37,6 +37,7 @@ echo "the dependency-only image is built: $IMAGE"
 
 echo
 echo "== step 2: the same base, network cut, install from the file and use it"
+set +e
 docker run --rm --network none -v "$WORK:/pkg:ro" "$IMAGE" sh -c '
     set -eux
     apt-get update -qq 2>/dev/null || echo "no network: apt update skipped, as expected"
@@ -59,4 +60,20 @@ docker run --rm --network none -v "$WORK:/pkg:ro" "$IMAGE" sh -c '
     xvfb-run -a -s "-screen 0 1280x800x24" timeout 20 linucast-gui --on --hidden \
         --input "Test pattern (no camera)" --output /dev/video10 2>&1 | head -8 || true
     echo "--- done"
-'
+' 2>&1 | tee /tmp/offline-step2.log
+status=$?
+set -e
+if [ "$status" -ne 0 ]; then
+    echo
+    echo "== the offline run failed with $status; the container's last words:"
+    tail -25 /tmp/offline-step2.log
+    # Annotations are readable without a token; the job log is not.
+    tail -20 /tmp/offline-step2.log | while IFS= read -r line; do
+        [ -z "$line" ] && continue
+        echo "::error::offline: $line"
+    done
+    exit "$status"
+fi
+echo
+echo "== offline install and run: passed"
+echo "::warning::offline install and run passed with the network cut"
