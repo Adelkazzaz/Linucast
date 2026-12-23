@@ -238,7 +238,8 @@ linucast-engine --bench 300 --resolution 1280x720 --mode blur
   Debian and Ubuntu, `akmod-v4l2loopback` from RPM Fusion on Fedora
 - glibc 2.28 or newer
 - the package carries ONNX Runtime in `/usr/lib/linucast`, which is what the
-  person mask runs on; nothing else has to be installed for it
+  person mask runs on; nothing else has to be installed for it. The `.deb` is
+  4.1 MB
 
 ## Offline
 

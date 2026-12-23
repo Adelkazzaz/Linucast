@@ -45,7 +45,9 @@ docker run --rm --network none -v "$WORK:/pkg:ro" "$IMAGE" sh -c '
         || DEBIAN_FRONTEND=noninteractive dpkg -i /pkg/*.deb
     echo "--- installed"
     dpkg -s linucast | sed -n "1,6p"
-    ldd /usr/bin/linucast-engine || true
+    echo "ONNX-CACHE: $(ldconfig -p | grep -c onnxruntime || true) entries"
+    ldconfig -p | grep -i onnxruntime || echo "ONNX-CACHE: nothing"
+    echo "LDD: $(ldd /usr/bin/linucast-engine 2>&1 | tr -s " " | tr "\n" ";")"
     echo "--- engine, with the segmentation model, no network"
     linucast-engine --version
     linucast-engine --source test --sink png --png-dir /tmp/frames --frames 20 \
@@ -85,6 +87,6 @@ echo "::warning::package: $name is $size bytes ($((size / 1024)) KB)"
 grep -E "^network syscalls:" /tmp/offline-step2.log | tail -1 | while IFS= read -r line; do
     echo "::warning::offline: $line"
 done
-grep -E "libonnxruntime|libstdc\+\+" /tmp/offline-step2.log | head -3 | while IFS= read -r line; do
-    echo "::warning::ldd: $(printf '%s' "$line" | tr -s ' ')"
+grep -E "^(ONNX-CACHE|LDD):" /tmp/offline-step2.log | head -3 | while IFS= read -r line; do
+    echo "::warning::$(printf '%s' "$line" | cut -c1-300)"
 done

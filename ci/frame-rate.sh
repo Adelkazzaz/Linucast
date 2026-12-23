@@ -23,6 +23,11 @@ bad=0
 measure() {
     label=$1
     shift
+    if [ ! -e "$OUT" ]; then
+        echo "::error::$label: $OUT is not there before this configuration started"
+        bad=1
+        return 0
+    fi
     app_log="/tmp/frame-rate-$label.log"
     ff_log="/tmp/frame-rate-$label.ffmpeg.log"
     "$@" >"$app_log" 2>&1 &
