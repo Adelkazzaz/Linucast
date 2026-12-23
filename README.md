@@ -281,9 +281,38 @@ Not done yet, and not claimed:
 - **arm64**. It builds; it has never run.
 - **Fedora and Arch packages**. Only the `.deb` and the APT repository exist.
 
-Performance, release build on one shared vCPU: 720p blur 14.4 ms, 720p remove
-7.1 ms, 640x480 blur 4.7 ms. The compositor is parallelised with rayon, so a
-normal multi-core machine should be faster than that.
+## Frame rate
+
+The engine holds the rate it is asked for. Measured on a CI runner with ffmpeg
+reading the virtual camera back: `--fps 30` delivers **30.1 frames per second**
+over ten seconds, and the engine's own line says 30.0. Before the pacing fix the
+same command delivered 59.9, because the frame clock was polled after the work
+and let a fast frame start the next one immediately.
+
+What each part costs, release build, 1280x720 blur, on **one shared vCPU**:
+
+| Path | Compositor | Frames per second |
+| --- | --- | --- |
+| `linucast-engine`, ellipse mask | 21.4 ms | 30.0 |
+| `linucast-engine`, person mask | 21.9 ms | 30.0 |
+| `linucast` window, person mask, window closed | 38.5 ms | 17.7 |
+
+The window's own five-second line breaks a frame into mask, composite, sink and
+preview; on that runner the composite is the cost, and the preview (1.0 ms) and
+the sink (3.2 ms) are not. The compositor is parallelised with rayon, so on a
+desktop with four to sixteen cores it is well inside a 30 fps frame and the
+window holds the rate; **that is reasoned from the parallel design, not measured
+on a desktop, and this project does not present it as measured.**
+
+One thing worth knowing when you measure this yourself: `v4l2loopback` repeats
+the last frame for a consumer that asks for more than the writer supplies, so
+the frame count a program reads back can exceed what was written. The writer's
+own line is the rate; the reader's count is what a viewer sees, duplicates
+included.
+
+Performance, release build on one shared vCPU: 720p blur 21.4 ms, 640x480 blur
+7.1 ms. The compositor is parallelised with rayon, so a normal multi-core
+machine should be faster than that.
 
 ## Layout
 
