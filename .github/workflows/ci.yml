@@ -374,6 +374,13 @@ jobs:
             --ort "$ORT_LIB" \
             --version 0.2.3 --arch amd64 --out dist/out
           echo "::warning::built package: $(stat -c %s dist/out/linucast_0.2.3_amd64.deb) bytes"
+          # What is actually in it, readable without a token.
+          dpkg-deb -c dist/out/linucast_0.2.3_amd64.deb | grep -i onnx | while IFS= read -r line; do
+            echo "::warning::in the package: $line"
+          done
+          dpkg-deb -c dist/out/linucast_0.2.3_amd64.deb | grep -iE "usr/bin/linucast" | while IFS= read -r line; do
+            echo "::warning::in the package: $line"
+          done
 
       - name: install and run offline
         run: |

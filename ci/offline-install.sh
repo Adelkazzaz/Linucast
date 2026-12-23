@@ -40,18 +40,27 @@ echo "== step 2: the same base, network cut, install from the file and use it"
 set +e
 docker run --rm --network none -v "$WORK:/pkg:ro" "$IMAGE" sh -c '
     set -eux
-    apt-get update -qq 2>/dev/null || echo "no network: apt update skipped, as expected"
-    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends /pkg/*.deb \
-        || DEBIAN_FRONTEND=noninteractive dpkg -i /pkg/*.deb
-    echo "--- installed"
-    dpkg -s linucast | sed -n "1,6p"
-    echo "--- the package that was handed to this container"
+    # The package itself, before anything touches it: if the runtime is not in
+    # here, nothing later can put it on the disk. First, so that it survives in
+    # the first lines of a log nobody can read without a token.
+    echo "--- the package handed to this container"
     ls -l /pkg/ | tail -2
     echo "DEB: $(stat -c %s /pkg/*.deb) bytes"
+    echo "DEB-ENTRIES: $(dpkg-deb -c /pkg/*.deb | grep -c .) files"
     dpkg-deb -c /pkg/*.deb | grep -i onnx || echo "the .deb has no onnxruntime file in it at all"
+    echo "--- installing"
+    apt-get update -qq 2>/dev/null || echo "no network: apt update skipped, as expected"
+    # dpkg first: it unpacks the files even when a dependency cannot be
+    # configured, and this run is about the files, not about apt being happy
+    # with no network.
+    DEBIAN_FRONTEND=noninteractive dpkg -i /pkg/*.deb \
+        || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends /pkg/*.deb \
+        || echo "the install reported a problem; looking at what landed anyway"
+    echo "--- installed"
+    dpkg -s linucast | sed -n "1,6p"
     echo "--- what the package put on disk"
-    dpkg -L linucast | grep -i onnx || echo "no onnxruntime file in the package"
-    ls -l /usr/lib/linucast/ || true
+    dpkg -L linucast | grep -i onnx || echo "no onnxruntime file was installed"
+    ls -l /usr/lib/linucast/ || echo "there is no /usr/lib/linucast"
     echo "PAYLOAD: $(stat -Lc %s /usr/lib/linucast/libonnxruntime.so.1 2>/dev/null || echo missing) bytes of ONNX Runtime"
     echo "ONNX-CACHE: $(ldconfig -p | grep -c onnxruntime || true) entries"
     ldconfig -p | grep -i onnxruntime || echo "ONNX-CACHE: nothing"
