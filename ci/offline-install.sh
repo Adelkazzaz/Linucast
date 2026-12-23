@@ -97,7 +97,9 @@ if [ "$status" -ne 0 ]; then
     echo "== the offline run failed with $status; the container's last words:"
     tail -25 /tmp/offline-step2.log
     # Annotations are readable without a token; the job log is not.
-    tail -20 /tmp/offline-step2.log | while IFS= read -r line; do
+    # Both ends: the head says which package the container was given and what
+    # the install put on disk, the tail says what failed.
+    { head -30 /tmp/offline-step2.log; echo "---"; tail -20 /tmp/offline-step2.log; } | while IFS= read -r line; do
         [ -z "$line" ] && continue
         echo "::error::offline: $line"
     done
