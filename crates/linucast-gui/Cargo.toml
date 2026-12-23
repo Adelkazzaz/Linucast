@@ -14,6 +14,7 @@ path = "src/main.rs"
 [dependencies]
 linucast-core = { workspace = true }
 linucast-v4l2 = { workspace = true }
+linucast-infer = { workspace = true }
 anyhow = { workspace = true }
 log = { workspace = true }
 clap = { workspace = true }

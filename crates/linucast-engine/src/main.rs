@@ -18,7 +18,7 @@ use linucast_core::compositor::{BackgroundMode, Compositor, CompositorConfig};
 use linucast_core::config::{parse_resolution, Config};
 use linucast_v4l2::{CaptureSource, FileSink, MemorySink, TestPattern, V4l2Capture, V4l2Output};
 
-use pipeline::{CircleMask, EllipseMask, MaskSource, NoMask, PipelineOptions};
+use pipeline::{CircleMask, EllipseMask, MaskSource, ModelMask, NoMask, PipelineOptions};
 
 #[derive(Parser, Debug)]
 #[command(

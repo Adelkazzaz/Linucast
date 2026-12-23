@@ -1,55 +1,88 @@
-# Inference: what plugs in where, and what is not decided yet
+# Inference: the model, the runtime, and where the seam is
 
 The engine does not care where the mask comes from. `MaskSource` in
-`crates/linucast-engine/src/pipeline.rs` is the seam:
+`crates/linucast-infer/src/mask_source.rs` is the seam:
 
 ```rust
 pub trait MaskSource {
     fn mask(&mut self, frame: &RgbImage, sequence: u64) -> Option<Mask>;
     fn center(&mut self) -> Option<(f32, f32)>;
+    fn describe(&self) -> String;
 }
 ```
 
-Three implementations: `NoMask` (pass the frame through), `EllipseMask` (a
-synthetic ellipse, used by the device test and by demos), and `ModelMask`, which
-wraps a `linucast_infer::Segmenter`, runs it every N frames and reuses the last
-mask in between. That last part is the point: the camera keeps flowing at its own
-rate while inference runs at its own.
+Four implementations: `NoMask` (nothing is the subject, so the effect covers the
+whole frame), `EllipseMask` (the synthetic ellipse: the fallback, and what the
+device test uses), `CircleMask` (a clean round crop), and `ModelMask`, which
+wraps a `Segmenter`, runs it every N frames and reuses the last mask in between.
+`ModelWithEllipseFallback` puts the ellipse underneath the model, so a model that
+will not start cannot leave the effect doing nothing.
 
-`crates/linucast-infer` holds everything that does not depend on a runtime and is
-tested without a model file: letterbox geometry, the normalised NCHW tensor, the
-logits-to-mask mapping back through the padding, the centroid the crop tracker
-uses, and a `NoRuntime` placeholder that fails with a clear message.
+The sources live in `linucast-infer` rather than in the engine binary because
+the window needs them too. Before this, the window had its own copy of the frame
+loop with the ellipse hardcoded, which is exactly the kind of duplicate that
+drifts.
 
-## The runtime decision is open
+## The runtime: ONNX Runtime, decided
 
-Two candidates, and the choice should be made with a real model in hand:
+The choice was made with a real model in hand, and by measurement.
 
-**onnxruntime via `ort`.** Fast, CPU and GPU, the same engine most model zoos
-target. Costs a C++ dependency: either a shared library to ship and find at
-runtime, or `download-binaries`, which fetches a prebuilt runtime during the
-build. For a project whose pitch is one self-contained binary, that is a real
-cost.
+| Candidate | Median | p95 | Size | Peak RSS | Input |
+| --- | --- | --- | --- | --- | --- |
+| MediaPipe Selfie Segmentation | 5.9 ms | 6.6 ms | 0.5 MB | 119 MB | 256x256 |
+| PP-HumanSeg 2023mar | 13.6 ms | 14.4 ms | 6.2 MB | 128 MB | 192x192 |
+| MODNet | 406 ms | 433 ms | 25.9 MB | 324 MB | 512x512 |
 
-**Pure Rust via `tract`.** No C++, no shared library, one binary, plain cargo
-build. Slower than ORT on the same model, and its ONNX op coverage is good but
-not universal, so the model has to be checked against it.
+One shared vCPU, ONNX Runtime CPU, the same frames and the same preprocessing,
+real portraits rather than the test pattern. All three are Apache-2.0, so the
+licence eliminated none of them. MediaPipe was fastest, smallest, and the only
+one that separated the background cleanly on both portraits. PP-HumanSeg left the
+background behind; MODNet was 69x slower for a marginally better hair edge.
 
-Either way the trait above does not change and the frame path is already
-decoupled, so this is a contained decision.
+The pure-Rust alternative, `tract`, was rejected on speed: it would keep the
+"one binary, no C++" property, but the model has to fit inside a 21 ms frame
+alongside the compositor, and ONNX Runtime's 5.9 ms is what makes
+`--model-stride 1` affordable.
 
-## Models
+## What it costs the package
 
-The old Python app used MediaPipe's `selfie_segmentation` (256x256) and
-`face_mesh` (468 landmarks). For a Rust port:
+ONNX Runtime is a C++ shared library. The package carries it in
+`/usr/lib/linucast`, with an `ld.so.conf.d` entry and `ldconfig` in postinst, and
+the binaries link it at run time. That is the price of the runtime, and the
+README states the real size rather than keeping an old claim about one
+self-contained binary.
 
-- Segmentation: any portrait matting or person segmentation ONNX export works.
-  The letterbox helper assumes a square input with a single-channel logits or
-  probability output.
-- Face centre: the cheapest path is the mask centroid, which `ModelMask` already
-  does and the Kalman tracker already smooths. A landmark model is only worth it
-  if tracking has to work when the person is small in frame.
+The build does not download anything either: `ci/fetch-ort.sh` fetches the
+pinned ONNX Runtime archive, checks its SHA-256, and prints the directory that
+`ORT_LIB_LOCATION` wants.
 
-Neither model is in the repository yet. Adding one means either a download at
-first run with a checksum or shipping it in the package, which is a packaging
-decision (scope document, section 4).
+## The model
+
+MediaPipe Selfie Segmentation, 256x256, the general model. The ONNX file is
+compiled into `linucast-infer` with `include_bytes!`, so nothing is read from
+disk and nothing is fetched at run time.
+
+`crates/linucast-infer/models/PROVENANCE.md` records the upstream project, the
+file it was taken from, the exact revision, the size and the SHA-256, and how to
+fetch and check the same bytes again.
+
+The interface the code relies on:
+
+- input `pixel_values`, float32 `[1, 3, 256, 256]`, RGB scaled to -1..1 and
+  letterboxed with the padding at zero
+- output `alphas`, float32 `[1, 1, 256, 256]`, probabilities in 0..1
+
+`runtime.rs` checks both names before running and refuses an output that looks
+like logits: reading a logits model as probabilities would give an all-black
+mask, which is a silent wrong answer.
+
+The mask is returned cropped to the letterboxed content area, so it maps onto
+the frame with one scale factor and the compositor's own sampling lines it up
+without extra geometry.
+
+## Face centre
+
+The crop tracker uses the mask's centroid, scaled from mask pixels to camera
+pixels. A landmark model is only worth adding if tracking has to work when the
+person is small in frame; the centroid is free and it is already smoothed by the
+existing Kalman tracker.

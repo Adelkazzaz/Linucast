@@ -321,7 +321,7 @@ fn engine_loop(
         let (mask, center) = if settings.choice == Choice::Circle {
             let c = circle.get_or_insert_with(|| CircleMask::new(w, h, settings.circle_size));
             c.set_size(settings.circle_size);
-            (Some(c.build()), Some(c.center()))
+            (Some(c.build()), c.center())
         } else {
             let source: &mut dyn MaskSource = match person.as_mut() {
                 Some(p) => p,

@@ -1418,6 +1418,7 @@ dependencies = [
  "clap",
  "eframe",
  "linucast-core",
+ "linucast-infer",
  "linucast-v4l2",
  "log",
  "png 0.17.16",

@@ -54,6 +54,10 @@ nothing else, the effect applied live, and one row of buttons underneath.
 - `linucast` again brings the window back, in the state you left it
 - `linucast --stop` stops for real, releases the camera and exits
 
+Under the preview: the camera, the four effects, **Person**, **Auto-frame**,
+and Start or Stop. Person is on by default and blurs around *you*; Auto-frame
+crops in and follows you. Turning Person off falls back to the synthetic ellipse.
+
 There is no tray icon. The window is the only thing to open, and closing it is
 how you forget about it; `linucast` is how you come back. Everything the window
 can do is also a flag, so nothing depends on the window being open:
@@ -64,6 +68,30 @@ linucast --mask circle --mode blur --mask-size 0.8
 ```
 
 Circle is an option you turn on. The default is the full frame.
+
+## The person mask
+
+Blur, Remove and Replace work on a mask of you, not on a shape in the middle of
+the frame. The model is MediaPipe Selfie Segmentation on ONNX Runtime, and it is
+compiled into the binary: 462 KB of weights, no model file to find, and nothing
+downloaded at any point.
+
+- **Person** is on by default in the window; turn it off and the effect uses the
+  synthetic ellipse, which is faster and looks worse
+- **Auto-frame** crops in and follows the centre of the mask
+- both are flags too: `--mask model` and `--zoom`, for example
+  `linucast-engine --mask model --zoom 1.4 --mode blur`
+- a model that will not start, or stops answering, leaves the ellipse doing the
+  work and says so; the effect never silently becomes a no-op
+- `--model <path>` runs a different ONNX file with the same interface, without
+  rebuilding; `--model-stride` sets how often it runs (default every 2 frames)
+
+Why this one, measured on one shared vCPU with the same frames and the same
+preprocessing: MediaPipe 5.9 ms median and 0.5 MB, PP-HumanSeg 13.6 ms and
+6.2 MB (it also left background behind), MODNet 406 ms and 25.9 MB. All three
+are Apache-2.0, so the licence eliminated none of them. Where the file came
+from, with its revision and SHA-256, is in
+[crates/linucast-infer/models/PROVENANCE.md](crates/linucast-infer/models/PROVENANCE.md).
 
 ## Use
 
@@ -145,7 +173,7 @@ linucast-engine --input /dev/video0 --output /dev/video10 \
 | `--resolution` | `1280x720` | output size, `WxH` |
 | `--fps` | `30` | target frame rate |
 | `--mode` | `blur` | `blur`, `remove` or `replace` |
-| `--mask` | `ellipse` under `linucast`, `none` under `linucast-engine` | `none`, `ellipse`, `circle` or `model` |
+| `--mask` | `model` under `linucast`, `none` under `linucast-engine` | `none`, `ellipse`, `circle` or `model` |
 | `--mask-size` | `1.0` | circle diameter as a fraction of the frame's short side, 0.2 to 1.0 |
 | `--blur` | `25` | blur strength, 1 to 64 |
 | `--feather` | `9` | alpha feather in output pixels, 0 disables |
@@ -157,7 +185,7 @@ linucast-engine --input /dev/video0 --output /dev/video10 \
 | `--sink` | `auto` | `auto`, `v4l2`, `png`, `file` or `none` |
 | `--frames` | `0` | stop after N frames; 0 runs until Ctrl-C |
 | `--stats-every` | `5` | seconds between progress lines |
-| `--model`, `--model-stride`, `--model-threshold` | none, `2`, `0.5` | for `--mask model`, which has no runtime yet |
+| `--model`, `--model-stride` | the model in the package, `2` | for `--mask model`: a different ONNX file, and how often to run it |
 | `--png-dir`, `--png-every`, `--sink-file` | none, `1`, none | for `--sink png` and `--sink file` |
 | `--dump-format` | off | print the negotiated formats and exit |
 | `-v`, `--verbose` | off | `-v` adds progress to the log, `-vv` adds every ioctl |
@@ -209,6 +237,8 @@ linucast-engine --bench 300 --resolution 1280x720 --mode blur
 - `v4l2loopback` kernel module for the virtual camera: `v4l2loopback-dkms` on
   Debian and Ubuntu, `akmod-v4l2loopback` from RPM Fusion on Fedora
 - glibc 2.28 or newer
+- the package carries ONNX Runtime in `/usr/lib/linucast`, which is what the
+  person mask runs on; nothing else has to be installed for it
 
 ## Offline
 
@@ -236,8 +266,11 @@ Working and verified:
   `v4l2loopback`, runs the engine into `/dev/video10`, reads the frames back
   with ffmpeg as an independent consumer, and checks that the centre of the
   frame is sharp while the corners are blurred
-- 78 unit tests, including the V4L2 struct layouts and ioctl numbers checked
-  against the kernel headers
+- the person mask: MediaPipe Selfie Segmentation on ONNX Runtime, weights
+  compiled in, 5.9 ms median per frame at 256x256 on one shared vCPU, with the
+  ellipse as the fallback. A test asserts the model's mask is not the ellipse
+- 89 unit tests, including the V4L2 struct layouts and ioctl numbers checked
+  against the kernel headers, and the model's own input and output
 
 Not done yet, and not claimed:
 
@@ -245,10 +278,6 @@ Not done yet, and not claimed:
   is different code, needs signing and notarisation, and needs a real Mac to
   test. Separate phase, after Linux.
 - **arm64**. It builds; it has never run.
-- **the model**. The mask source today is `none` or a synthetic ellipse.
-  `crates/linucast-infer` holds the letterbox, normalisation and
-  logits-to-mask code with tests, and the runtime choice is open; see
-  [docs/inference.md](docs/inference.md).
 - **Fedora and Arch packages**. Only the `.deb` and the APT repository exist.
 
 Performance, release build on one shared vCPU: 720p blur 14.4 ms, 720p remove
@@ -261,7 +290,8 @@ normal multi-core machine should be faster than that.
 Cargo.toml             workspace
 crates/linucast-core   device-free: pixels, masks, compositor, tracker, pacing
 crates/linucast-v4l2   V4L2 capture and v4l2loopback output
-crates/linucast-infer  model plumbing: letterbox, normalise, logits to mask
+crates/linucast-infer  the model, ONNX Runtime, and the mask sources the
+                       engine and the window both use
 crates/linucast-engine the binary
 ci/device-test.sh      end-to-end loopback test, run by CI on PRs and tags
 packaging/debian       .deb
@@ -271,16 +301,26 @@ docs/                  inference and distribution notes
 
 ## Development
 
+The segmentation model links against ONNX Runtime, which the build fetches once,
+pinned by version and hash:
+
 ```sh
-cargo test --workspace          # 78 tests, no devices needed
+lib=$(ci/fetch-ort.sh .ort)
+export ORT_LIB_LOCATION="$PWD/$lib" ORT_PREFER_DYNAMIC_LINK=1
+```
+
+```sh
+cargo test --workspace          # 89 tests, no devices needed
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets
 cargo run -p linucast-engine -- --source test --sink png --png-dir /tmp/frames --frames 10
 ```
 
-CI runs the fast job (format, clippy, tests) on every push, and the loopback
-device job on pull requests and tags, because that one has to install a kernel
-module.
+CI runs the fast job (format, clippy, tests) on every push, the loopback device
+job on pull requests, tags and `main`, and two measurement jobs: the virtual
+camera's frame rate read back with ffmpeg with the window open and closed, and an
+install on a clean base with the network cut. Both of those need root and a
+kernel module, which is why they live in CI rather than in `cargo test`.
 
 ## The old implementation
 
@@ -296,4 +336,19 @@ It is not built, tested or packaged any more.
 
 ## Licence
 
-Apache-2.0. See [LICENSE](LICENSE).
+Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+## Credits
+
+Linucast is Adel Kazzaz's work, from the first commit in July 2025 to now, under
+the Apache License 2.0. What it carries from other people is named in
+[NOTICE](NOTICE):
+
+- **MediaPipe Selfie Segmentation**, Google, Apache-2.0. The weights are
+  compiled into the binary; the exact revision and hash are in
+  [PROVENANCE.md](crates/linucast-infer/models/PROVENANCE.md).
+- **ONNX Runtime**, Microsoft, MIT. The package carries it in
+  `/usr/lib/linucast`.
+
+The Python version this replaced also used OpenCV, InsightFace and MODNet. None
+of them are part of the Rust build.

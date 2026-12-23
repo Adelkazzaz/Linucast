@@ -81,8 +81,18 @@ Frame source. \fItest\fR generates a pattern and needs no hardware.
 .B \-\-sink \fIauto|v4l2|png|file|none\fR
 Where frames go.
 .TP
-.B \-\-mask \fInone|ellipse|model\fR
-Where the person mask comes from.
+.B \-\-mask \fInone|ellipse|circle|model\fR
+Where the person mask comes from. \fImodel\fR is MediaPipe Selfie
+Segmentation, compiled into the binary; \fIellipse\fR is the synthetic
+fallback and needs no model.
+.TP
+.B \-\-model \fIPATH\fR
+A different ONNX segmentation model for \fB\-\-mask model\fR. The default is
+the one in the package; the file must take a 256x256 RGB input named
+pixel_values and return a single probability map named alphas.
+.TP
+.B \-\-model-stride \fIN\fR
+Run the model every N frames and reuse the last mask in between (default 2).
 .TP
 .B \-\-frames \fIN\fR
 Stop after N frames; 0 runs until interrupted.
