@@ -38,7 +38,9 @@ jobs:
           echo "::warning::ORT_LIB_LOCATION=$lib"
           ls -l "$lib" | head -5
           echo "ORT_PREFER_DYNAMIC_LINK=1" >> "$GITHUB_ENV"
-          echo "RUSTFLAGS=-C link-arg=-Wl,-rpath,$PWD/$lib" >> "$GITHUB_ENV"
+          echo "RUSTFLAGS=-C link-arg=-Wl,-rpath,$lib" >> "$GITHUB_ENV"
+          # rpath covers the build tree; this covers everything else.
+          echo "LD_LIBRARY_PATH=$lib" >> "$GITHUB_ENV"
       - name: format
         run: cargo fmt --all -- --check
       - name: clippy
@@ -100,7 +102,9 @@ jobs:
           echo "::warning::ORT_LIB_LOCATION=$lib"
           ls -l "$lib" | head -5
           echo "ORT_PREFER_DYNAMIC_LINK=1" >> "$GITHUB_ENV"
-          echo "RUSTFLAGS=-C link-arg=-Wl,-rpath,$PWD/$lib" >> "$GITHUB_ENV"
+          echo "RUSTFLAGS=-C link-arg=-Wl,-rpath,$lib" >> "$GITHUB_ENV"
+          # rpath covers the build tree; this covers everything else.
+          echo "LD_LIBRARY_PATH=$lib" >> "$GITHUB_ENV"
       - name: build release
         run: cargo build --release -p linucast-engine -p linucast-gui
 
@@ -231,7 +235,9 @@ jobs:
           echo "::warning::ORT_LIB_LOCATION=$lib"
           ls -l "$lib" | head -5
           echo "ORT_PREFER_DYNAMIC_LINK=1" >> "$GITHUB_ENV"
-          echo "RUSTFLAGS=-C link-arg=-Wl,-rpath,$PWD/$lib" >> "$GITHUB_ENV"
+          echo "RUSTFLAGS=-C link-arg=-Wl,-rpath,$lib" >> "$GITHUB_ENV"
+          # rpath covers the build tree; this covers everything else.
+          echo "LD_LIBRARY_PATH=$lib" >> "$GITHUB_ENV"
 
       - name: build release
         run: |
@@ -272,6 +278,10 @@ jobs:
             dmesg | tail -10 | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           fi
+          # The node is root:video and the measurement runs unprivileged. The
+          # package tells a real user to join the video group; a runner has no
+          # session to re-login into, so the node is opened up instead.
+          sudo chmod 666 /dev/video10
           echo "::warning::measuring on $(uname -r) with v4l2loopback $(modinfo -F version v4l2loopback 2>&1)"
           ls -l /dev/video10
 
@@ -309,7 +319,9 @@ jobs:
           echo "::warning::ORT_LIB_LOCATION=$lib"
           ls -l "$lib" | head -5
           echo "ORT_PREFER_DYNAMIC_LINK=1" >> "$GITHUB_ENV"
-          echo "RUSTFLAGS=-C link-arg=-Wl,-rpath,$PWD/$lib" >> "$GITHUB_ENV"
+          echo "RUSTFLAGS=-C link-arg=-Wl,-rpath,$lib" >> "$GITHUB_ENV"
+          # rpath covers the build tree; this covers everything else.
+          echo "LD_LIBRARY_PATH=$lib" >> "$GITHUB_ENV"
 
       - name: build release
         run: |

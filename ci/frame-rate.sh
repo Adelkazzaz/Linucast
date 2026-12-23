@@ -60,7 +60,7 @@ measure() {
 
 echo "| configuration | frames ffmpeg read in ${SECONDS_TO_READ}s | frames per second | the app's own line |"
 echo "| --- | --- | --- | --- |"
-measure "engine, no window" "$ENGINE" --source test --sink v4l2 --output "$OUT" \
+measure "engine, no window" "$ENGINE" -v --source test --sink v4l2 --output "$OUT" \
     --resolution "$RES" --fps 30 --mask ellipse --mode blur
 measure "window open" xvfb-run -a -s "-screen 0 1400x900x24" "$GUI" --on \
     --input "Test pattern (no camera)" --output "$OUT" --resolution "$RES"
