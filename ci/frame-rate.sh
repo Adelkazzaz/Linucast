@@ -20,6 +20,24 @@ GUI="$ROOT/target/release/linucast-gui"
 
 bad=0
 
+# Each configuration starts from a device nobody is holding. A writer that was
+# killed a moment ago can leave the loopback node in a state the next one cannot
+# open, which is how the window-open configuration failed while the engine
+# before it passed. Recreating the device between configurations removes that
+# variable instead of leaving it in the measurement.
+reset_device() {
+    if [ -e "$OUT" ] && v4l2-ctl -d "$OUT" --info >/dev/null 2>&1; then
+        return 0
+    fi
+    if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+        echo "-- recreating $OUT"
+        sudo modprobe -r v4l2loopback 2>/dev/null || true
+        sudo modprobe v4l2loopback "video_nr=${OUT#/dev/video}" card_label=LinucastTest exclusive_caps=1 2>/dev/null || true
+        for _ in $(seq 1 20); do [ -e "$OUT" ] && break; sleep 0.2; done
+        sudo chmod 666 "$OUT" 2>/dev/null || true
+    fi
+}
+
 measure() {
     label=$1
     shift
@@ -37,6 +55,7 @@ measure() {
         >/dev/null 2>"$ff_log" || true
     kill "$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true
+    sleep 1
     frames=$(grep -oE 'frame=[ ]*[0-9]+' "$ff_log" | tail -1 | grep -oE '[0-9]+' || true)
     [ -n "${frames:-}" ] || frames=0
     fps=$(awk -v f="$frames" -v s="$SECONDS_TO_READ" 'BEGIN{printf "%.1f", f/s}')
@@ -67,12 +86,16 @@ measure() {
     fi
 }
 
+reset_device
+
 echo "| configuration | frames ffmpeg read in ${SECONDS_TO_READ}s | frames per second | the app's own line |"
 echo "| --- | --- | --- | --- |"
 measure "engine, no window" "$ENGINE" -v --source test --sink v4l2 --output "$OUT" \
     --resolution "$RES" --fps 30 --mask ellipse --mode blur
+reset_device
 measure "window open" xvfb-run -a -s "-screen 0 1400x900x24" "$GUI" --on \
     --input "Test pattern (no camera)" --output "$OUT" --resolution "$RES"
+reset_device
 measure "window closed" xvfb-run -a -s "-screen 0 1400x900x24" "$GUI" --on --hidden \
     --input "Test pattern (no camera)" --output "$OUT" --resolution "$RES"
 
