@@ -123,22 +123,24 @@
 <main class="wrap">
 
   <div class="notice">
-    <strong>Status:</strong> the virtual camera path is not working on current
-    kernels (Linux 7.0 with v4l2loopback 7.0.14) and is being fixed. The
-    compositor and the command-line tool work.
+    <strong>Status:</strong> the virtual camera path passes in CI on a
+    v4l2loopback device, on every run since the fix. A physical camera on a
+    normal desktop has not been confirmed yet: if yours misbehaves,
+    <a href="https://github.com/Adelkazzaz/Linucast/issues/3">issue #3</a> is the
+    place, and <code>linucast-engine --diagnose</code> collects what is needed.
   </div>
 
   <div class="hero">
-    <span class="eyebrow">v0.2.1 · Linux · open source</span>
+    <span class="eyebrow">v0.2.2 · Linux · open source</span>
     <h1>A virtual camera for <span>Linux</span>.</h1>
     <p class="lede">
-      Blur, remove or replace your background, with face tracking that keeps you
-      framed. It writes to a virtual camera that Zoom, Meet, Teams and OBS can
-      pick up. No NVIDIA GPU: it runs on your CPU.
+      Blur, remove or replace your background. It writes to a virtual camera that
+      Zoom, Meet, Teams and OBS can pick up. No NVIDIA GPU: it runs on your
+      CPU.
     </p>
     <div class="cta">
       <a class="btn primary" href="#install">Install</a>
-      <a class="btn" href="https://github.com/Adelkazzaz/Linucast/releases/tag/v0.2.1">Download .deb · 1.7 MB</a>
+      <a class="btn" href="https://github.com/Adelkazzaz/Linucast/releases/tag/v0.2.2">Download .deb · 3.9 MB</a>
     </div>
   </div>
 
@@ -161,8 +163,28 @@ sudo apt update &amp;&amp; sudo apt install linucast</pre>
     <h2 style="margin-top:34px">Or take the package</h2>
     <p class="sub">No repository, no updates: the .deb on its own, straight from the release.</p>
 <pre><span class="cmt"># the package by itself</span>
-wget https://github.com/Adelkazzaz/Linucast/releases/download/v0.2.1/linucast_0.2.1_amd64.deb
-sudo apt install ./linucast_0.2.1_amd64.deb</pre>
+wget https://github.com/Adelkazzaz/Linucast/releases/download/v0.2.2/linucast_0.2.2_amd64.deb
+sudo apt install ./linucast_0.2.2_amd64.deb</pre>
+  </section>
+
+  <section>
+    <h2>The window</h2>
+    <p class="sub">Run <code>linucast</code> and a window opens: your camera with the effect applied, a picker for the camera, the four effects, and start or stop.</p>
+    <div class="grid">
+      <div class="card">
+        <h3>Close it and forget it</h3>
+        <p>Closing the window does not stop anything. The effect keeps running and the virtual camera keeps feeding whatever program is using it. Nothing to leave on screen.</p>
+      </div>
+      <div class="card">
+        <h3>Back when you want it</h3>
+        <p><code>linucast</code> again brings the window back in the state you left it: same camera, same effect, still running.</p>
+      </div>
+      <div class="card">
+        <h3>Stop means stop</h3>
+        <p><code>linucast --stop</code> ends it and releases the camera. No process left behind.</p>
+      </div>
+    </div>
+    <p class="sub" style="margin-top:14px">Nothing depends on the window: every effect is also a flag, so <code>linucast --mode remove</code> runs headless with no window at all.</p>
   </section>
 
   <section>
@@ -182,8 +204,8 @@ sudo apt install ./linucast_0.2.1_amd64.deb</pre>
         <p>Composites your own image behind you, with subpixel crop and zoom on the foreground.</p>
       </div>
       <div class="card">
-        <h3>Auto-frame</h3>
-        <p>Tracks the face and keeps it centred, with a Kalman filter on the crop so the frame glides instead of jumping.</p>
+        <h3>Circle</h3>
+        <p>A feathered circular crop: the subject stays, the rest is blurred, removed or replaced. Off by default.</p>
       </div>
     </div>
   </section>
@@ -197,13 +219,13 @@ sudo apt install ./linucast_0.2.1_amd64.deb</pre>
           <tr><th>Mode</th><th>Resolution</th><th>Time per frame</th></tr>
         </thead>
         <tbody>
-          <tr><td>Blur</td><td class="num">1280×720</td><td class="num">14.4 ms</td></tr>
-          <tr><td>Remove</td><td class="num">1280×720</td><td class="num">7.1 ms</td></tr>
-          <tr><td>Blur</td><td class="num">640×480</td><td class="num">4.7 ms</td></tr>
+          <tr><td>Blur, strength 25</td><td class="num">1280×720</td><td class="num">21.2 ms</td></tr>
+          <tr><td>Remove</td><td class="num">1280×720</td><td class="num">10.5 ms</td></tr>
+          <tr><td>Blur, strength 25</td><td class="num">640×480</td><td class="num">7.0 ms</td></tr>
         </tbody>
       </table>
     </div>
-    <p class="sub" style="margin-top:14px">The compositor is parallelised with rayon, so a normal multi-core machine is faster than these single-vCPU figures.</p>
+    <p class="sub" style="margin-top:14px">The compositor is parallelised with rayon, so a normal multi-core machine is faster than these single-vCPU figures. Blur strength scales with the frame, so one strength looks the same at 480p and 720p. The largest single cost is not the blur but the mask and alpha stage at 8 ms, which is the next thing to work on.</p>
   </section>
 
   <section>
@@ -232,7 +254,16 @@ sudo apt install ./linucast_0.2.1_amd64.deb</pre>
       <li><strong>No segmentation model yet.</strong> The mask source today is a synthetic ellipse. The inference plumbing is in place, the runtime choice is open.</li>
       <li><strong>amd64 only in practice.</strong> arm64 builds; it has never been run.</li>
       <li><strong>No Fedora or Arch packages.</strong> Only the .deb and this APT repository exist.</li>
+      <li><strong>The window's own cost is not measured yet.</strong> The engine runs on its own thread and the window only gets a downscaled copy, but the frame rate a program sees with the window open versus closed has not been measured on real hardware. It is a hard target in <a href="https://github.com/Adelkazzaz/Linucast/issues/7">issue #7</a>.</li>
+      <li><strong>No tray icon.</strong> Closing the window leaves it running; <code>linucast</code> brings it back and <code>linucast --stop</code> ends it.</li>
+      <li><strong>No recording.</strong> Deliberately: it is not part of what this does.</li>
     </ul>
+  </section>
+
+  <section>
+    <h2>Offline</h2>
+    <p class="sub">The program makes no network calls: no telemetry, no update check, no crash reporting, nothing sent anywhere. Everything it needs at runtime ships inside the package.</p>
+    <p class="sub">The package's only dependency is <code>libc6</code>, which every Debian or Ubuntu system already has, so in practice installing and running it needs no connection either. The honest boundary: if a dependency ever is missing, <code>apt install ./linucast_0.2.2_amd64.deb</code> will reach for the network to fetch it.</p>
   </section>
 
   <section>
@@ -248,7 +279,7 @@ sudo apt install ./linucast_0.2.1_amd64.deb</pre>
 <footer>
   <div class="wrap foot">
     <div class="stats">
-      <span class="chip">v0.2.1</span>
+      <span class="chip">v0.2.2</span>
       <span class="chip">.deb 1.7 MB</span>
       <span class="chip">78 unit tests</span>
       <span class="chip">Apache-2.0</span>
