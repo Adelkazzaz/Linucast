@@ -12,7 +12,7 @@ ENGINE=""
 GUI=""
 ORT=""
 ORT_GIVEN=0
-VERSION="0.2.3"
+VERSION="0.2.4"
 ARCH="amd64"
 OUT="dist/out"
 

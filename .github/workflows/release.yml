@@ -64,6 +64,21 @@ jobs:
             echo "version=0.0.0-dev.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: the binaries report the version being released
+        # 0.2.3 shipped with binaries that say 0.2.2: the version bump was made in
+        # a working copy and never committed, and git's stat cache hid it because
+        # the two strings are the same length. This is the check that catches it,
+        # and it reads the built binary rather than the manifest.
+        run: |
+          want="${{ steps.v.outputs.version }}"
+          got=$(target/release/linucast-engine --version | awk '{print $2}')
+          echo "tag version: $want"
+          echo "linucast-engine reports: $got"
+          if [ "$got" != "$want" ]; then
+            echo "::error::linucast-engine reports $got but this release is $want"
+            exit 1
+          fi
+
       - name: build .deb
         run: |
           ORT_LIB="$PWD/.ort/lib"
@@ -214,6 +229,16 @@ jobs:
                 ;;
             esac
             echo
+            if [ "${{ steps.v.outputs.version }}" = "0.2.4" ]; then
+              echo "### About 0.2.3"
+              echo
+              echo "0.2.3's package is correct, but the binaries inside it report"
+              echo "\`0.2.2\` from \`--version\` and \`--diagnose\`: the version bump was"
+              echo "made in a working copy and never committed. 0.2.4 is the same code"
+              echo "with the version actually in it, and the release workflow now"
+              echo "refuses to publish a package whose binaries disagree with the tag."
+              echo
+            fi
             echo "### Not done"
             echo
             echo "macOS needs a CoreMediaIO Camera Extension, and arm64 builds but has"
