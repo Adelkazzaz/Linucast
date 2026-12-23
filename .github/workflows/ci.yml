@@ -61,8 +61,8 @@ jobs:
           for f in /tmp/clippy.log /tmp/tests.log; do
             [ -f "$f" ] || continue
             echo "--- $f"
-            grep -nE "error" "$f" | head -20 | emit
-            tail -15 "$f" | emit
+            grep -nE "error|could not|note: |ORT_LIB" "$f" | head -25 | emit
+            tail -40 "$f" | emit
           done
 
   device:
@@ -241,8 +241,8 @@ jobs:
               echo "::error::$(printf '%s' "$line" | tr -d '\r' | sed 's/%/%25/g')"
             done
           }
-          grep -nE "error" /tmp/build.log | head -20 | emit
-          tail -15 /tmp/build.log | emit
+          grep -nE "error|could not|note: |ORT_LIB" /tmp/build.log | head -25 | emit
+          tail -40 /tmp/build.log | emit
 
       - name: kernel module and tools
         run: |
@@ -306,8 +306,8 @@ jobs:
               echo "::error::$(printf '%s' "$line" | tr -d '\r' | sed 's/%/%25/g')"
             done
           }
-          grep -nE "error" /tmp/build.log | head -20 | emit
-          tail -15 /tmp/build.log | emit
+          grep -nE "error|could not|note: |ORT_LIB" /tmp/build.log | head -25 | emit
+          tail -40 /tmp/build.log | emit
 
       - name: build the package
         run: |
