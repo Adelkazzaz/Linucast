@@ -40,9 +40,30 @@ jobs:
       - name: format
         run: cargo fmt --all -- --check
       - name: clippy
-        run: cargo clippy --workspace --all-targets
+        run: |
+          set -o pipefail
+          cargo clippy --workspace --all-targets --message-format=short 2>&1 | tee /tmp/clippy.log
       - name: unit tests
-        run: cargo test --workspace
+        run: |
+          set -o pipefail
+          cargo test --workspace 2>&1 | tee /tmp/tests.log
+      - name: what went wrong
+        # The job log needs a token to read; a check-run annotation does not, so
+        # the compiler's own words are emitted here instead of being guessed at.
+        if: failure()
+        run: |
+          emit() {
+            while IFS= read -r line; do
+              [ -z "$line" ] && continue
+              echo "::error::$(printf '%s' "$line" | tr -d '\r' | sed 's/%/%25/g')"
+            done
+          }
+          for f in /tmp/clippy.log /tmp/tests.log; do
+            [ -f "$f" ] || continue
+            echo "--- $f"
+            grep -E "^(error|warning: unused)" "$f" | head -25 | emit
+            grep -E "^ *--> " "$f" | head -10 | emit
+          done
 
   device:
     name: loopback device test
@@ -207,7 +228,19 @@ jobs:
           echo "RUSTFLAGS=-C link-arg=-Wl,-rpath,$PWD/$lib" >> "$GITHUB_ENV"
 
       - name: build release
-        run: cargo build --release -p linucast-engine -p linucast-gui
+        run: |
+          set -o pipefail
+          cargo build --release -p linucast-engine -p linucast-gui --message-format=short 2>&1 | tee /tmp/build.log
+
+      - name: build errors
+        if: failure()
+        run: |
+          grep -E "^error" /tmp/build.log | head -25 | while IFS= read -r line; do
+            echo "::error::$(printf '%s' "$line" | sed 's/%/%25/g')"
+          done
+          grep -E "^ *--> " /tmp/build.log | head -10 | while IFS= read -r line; do
+            echo "::error::$line"
+          done
 
       - name: kernel module and tools
         run: |
@@ -258,7 +291,19 @@ jobs:
           echo "RUSTFLAGS=-C link-arg=-Wl,-rpath,$PWD/$lib" >> "$GITHUB_ENV"
 
       - name: build release
-        run: cargo build --release -p linucast-engine -p linucast-gui
+        run: |
+          set -o pipefail
+          cargo build --release -p linucast-engine -p linucast-gui --message-format=short 2>&1 | tee /tmp/build.log
+
+      - name: build errors
+        if: failure()
+        run: |
+          grep -E "^error" /tmp/build.log | head -25 | while IFS= read -r line; do
+            echo "::error::$(printf '%s' "$line" | sed 's/%/%25/g')"
+          done
+          grep -E "^ *--> " /tmp/build.log | head -10 | while IFS= read -r line; do
+            echo "::error::$line"
+          done
 
       - name: build the package
         run: |

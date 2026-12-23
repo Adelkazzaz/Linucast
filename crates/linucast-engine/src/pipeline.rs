@@ -11,9 +11,7 @@ use linucast_v4l2::{CaptureSource, FrameSink, WriteOutcome};
 // The mask sources live in `linucast-infer` so that the engine binary and the
 // window run exactly the same code. They are re-exported here because that is
 // where the frame loop's readers expect to find them.
-pub use linucast_infer::mask_source::{
-    CircleMask, EllipseMask, MaskSource, ModelMask, ModelWithEllipseFallback, NoMask,
-};
+pub use linucast_infer::mask_source::{CircleMask, EllipseMask, MaskSource, ModelMask, NoMask};
 
 #[derive(Clone, Debug)]
 pub struct PipelineReport {
