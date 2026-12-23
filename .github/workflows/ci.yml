@@ -267,7 +267,11 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y "linux-headers-$(uname -r)" || sudo apt-get install -y linux-headers-generic
             sudo apt-get install -y v4l2loopback-dkms
-            sudo apt-get install -y --no-install-recommends ffmpeg v4l-utils xvfb
+            # The window's own runtime libraries: the same list the package
+            # declares in Depends, which is where it was derived from.
+            sudo apt-get install -y --no-install-recommends ffmpeg v4l-utils xvfb \
+              libxkbcommon-x11-0 libxkbcommon0 libgl1 libegl1 libx11-6 libxcursor1 \
+              libxrandr2 libxi6 libwayland-client0
             sudo modprobe v4l2loopback video_nr=10 card_label=LinucastTest exclusive_caps=1 || true
           } 2>&1 | tail -25
           for _ in $(seq 1 20); do [ -e /dev/video10 ] && break; sleep 0.2; done
