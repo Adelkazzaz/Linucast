@@ -2,15 +2,15 @@ Package: linucast
 Version: 0.2.2
 Architecture: amd64
 Maintainer: Adel Kazzaz <contact.kazzaz@gmail.com>
-Installed-Size: 3240
+Installed-Size: 10044
 Depends: libc6 (>= 2.28)
 Recommends: v4l2loopback-dkms
 Suggests: v4l-utils
 Filename: pool/main/linucast_0.2.2_amd64.deb
-Size: 1757362
-MD5sum: 4cb976f3449f8d8b0dc611e8d859d7ff
-SHA1: 4d91a78e421ae2a9bcbebd5fb57b7d08c7d076b4
-SHA256: de72f4d4aed4b4916e10b6e0fd3ba77f125662f2994c4a45d83b3c337073b178
+Size: 3918046
+MD5sum: 96d0b57b321d310245f2a25000499e58
+SHA1: 8d0fa0eb50a241df2c8f7193d5c5642ee1267360
+SHA256: b1d08dca16a4855674bed9d153a6ccd200bc66f7510f6a06eacea04902f605ae
 Section: video
 Priority: optional
 Homepage: https://github.com/Adelkazzaz/Linucast

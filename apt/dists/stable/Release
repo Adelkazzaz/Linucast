@@ -5,10 +5,10 @@ Codename: stable
 Architectures: amd64
 Components: main
 Description: Linucast virtual camera packages
-Date: Wed, 23 Dec 2026 05:46:28 +0000
+Date: Wed, 23 Dec 2026 06:11:21 +0000
 MD5Sum:
- 091b31370f8013f3079dfb54d9662e6b             1065 main/binary-amd64/Packages
- 283eb38f6d7a4560e52f0ad926cc0b52              705 main/binary-amd64/Packages.gz
+ 4bd65e3e7fe74fec672cbfcc60c68625             1066 main/binary-amd64/Packages
+ 79ac06f33377b535149421b308033e22              705 main/binary-amd64/Packages.gz
 SHA256:
- 9a802bef8fd0e63bcd44c1c576e09cbcf99bb013acc48ef2213a75826b790373             1065 main/binary-amd64/Packages
- bb5a5f7c1eedfe2ac6a55ed62d4664b4b6fbb3a572d1a6eca1f74affcadd2669              705 main/binary-amd64/Packages.gz
+ 3b6ccb423c07265a43b7cda86cd30ea2ba9fad5fdfd272f6fabf46adf2deb96a             1066 main/binary-amd64/Packages
+ 62b8a96671f2fdd4158f86aca17fbfcc48fd746e03bc37c44b315f076ad3adf1              705 main/binary-amd64/Packages.gz
