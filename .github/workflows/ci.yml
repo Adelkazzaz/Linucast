@@ -61,8 +61,8 @@ jobs:
           for f in /tmp/clippy.log /tmp/tests.log; do
             [ -f "$f" ] || continue
             echo "--- $f"
-            grep -E "^(error|warning: unused)" "$f" | head -25 | emit
-            grep -E "^ *--> " "$f" | head -10 | emit
+            grep -nE "error" "$f" | head -20 | emit
+            tail -15 "$f" | emit
           done
 
   device:
@@ -235,12 +235,14 @@ jobs:
       - name: build errors
         if: failure()
         run: |
-          grep -E "^error" /tmp/build.log | head -25 | while IFS= read -r line; do
-            echo "::error::$(printf '%s' "$line" | sed 's/%/%25/g')"
-          done
-          grep -E "^ *--> " /tmp/build.log | head -10 | while IFS= read -r line; do
-            echo "::error::$line"
-          done
+          emit() {
+            while IFS= read -r line; do
+              [ -z "$line" ] && continue
+              echo "::error::$(printf '%s' "$line" | tr -d '\r' | sed 's/%/%25/g')"
+            done
+          }
+          grep -nE "error" /tmp/build.log | head -20 | emit
+          tail -15 /tmp/build.log | emit
 
       - name: kernel module and tools
         run: |
@@ -298,12 +300,14 @@ jobs:
       - name: build errors
         if: failure()
         run: |
-          grep -E "^error" /tmp/build.log | head -25 | while IFS= read -r line; do
-            echo "::error::$(printf '%s' "$line" | sed 's/%/%25/g')"
-          done
-          grep -E "^ *--> " /tmp/build.log | head -10 | while IFS= read -r line; do
-            echo "::error::$line"
-          done
+          emit() {
+            while IFS= read -r line; do
+              [ -z "$line" ] && continue
+              echo "::error::$(printf '%s' "$line" | tr -d '\r' | sed 's/%/%25/g')"
+            done
+          }
+          grep -nE "error" /tmp/build.log | head -20 | emit
+          tail -15 /tmp/build.log | emit
 
       - name: build the package
         run: |
